@@ -1,0 +1,67 @@
+[
+  {
+    "epoch_index": 0,
+    "num_batches": 469,
+    "num_samples": 60000,
+    "num_labeled_samples": 15297,
+    "loss_total": 2.187766766424974,
+    "loss_representation": 1.8037939881006877,
+    "loss_classification": 0.38397278097867965,
+    "loss_unsupervised_representation": 1.1021711500883102,
+    "loss_supervised_representation": 3.106807957585653,
+    "loss_unsupervised_classification": 0.3870779872496923,
+    "loss_supervised_classification": 0.3782060002823671
+  },
+  {
+    "epoch_index": 1,
+    "num_batches": 469,
+    "num_samples": 60000,
+    "num_labeled_samples": 15297,
+    "loss_total": -0.09626358199914296,
+    "loss_representation": -0.21564194253285726,
+    "loss_classification": 0.11937836016813914,
+    "loss_unsupervised_representation": -2.0970504075368246,
+    "loss_supervised_representation": 3.278402257792155,
+    "loss_unsupervised_classification": 0.13018314632574718,
+    "loss_supervised_classification": 0.09931233866612117
+  },
+  {
+    "epoch_index": 2,
+    "num_batches": 469,
+    "num_samples": 60000,
+    "num_labeled_samples": 15297,
+    "loss_total": -0.6447052417914073,
+    "loss_representation": -0.7348016459147135,
+    "loss_classification": 0.09009640419284504,
+    "loss_unsupervised_representation": -2.91783560740153,
+    "loss_supervised_representation": 3.3194041470845543,
+    "loss_unsupervised_classification": 0.09387966190973918,
+    "loss_supervised_classification": 0.08307036184022824
+  },
+  {
+    "epoch_index": 3,
+    "num_batches": 469,
+    "num_samples": 60000,
+    "num_labeled_samples": 15297,
+    "loss_total": -0.9723484913508098,
+    "loss_representation": -1.0488791899363201,
+    "loss_classification": 0.07653070043921471,
+    "loss_unsupervised_representation": -3.4163352139790852,
+    "loss_supervised_representation": 3.3478246772766114,
+    "loss_unsupervised_classification": 0.0780721122344335,
+    "loss_supervised_classification": 0.07366808569331965
+  },
+  {
+    "epoch_index": 4,
+    "num_batches": 469,
+    "num_samples": 60000,
+    "num_labeled_samples": 15297,
+    "loss_total": -1.144962208747864,
+    "loss_representation": -1.2145647691090902,
+    "loss_classification": 0.06960255948603153,
+    "loss_unsupervised_representation": -3.6788638341267905,
+    "loss_supervised_representation": 3.3619904305775963,
+    "loss_unsupervised_classification": 0.06889078817367554,
+    "loss_supervised_classification": 0.07092442618807157
+  }
+]

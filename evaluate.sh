@@ -1,0 +1,19 @@
+uv run python evaluate.py \
+    --data-root ./data \
+    --known-classes 0,1,2,3,4 \
+    --labeled-fraction 0.5 \
+    --dataset-seed 7 \
+    --train-split true \
+    --download-dataset true \
+    --batch-size 128 \
+    --num-workers 4 \
+    --pin-memory true \
+    --hidden-dim 128 \
+    --projection-dim 64 \
+    --num-prototypes 10 \
+    --seed 7 \
+    --device cpu \
+    --normalize-mean 0.1307 \
+    --normalize-std 0.3081 \
+    --checkpoint-path ./artifacts/model.pt \
+    --eval-metrics-path ./artifacts/eval_metrics.json

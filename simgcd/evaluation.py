@@ -1,0 +1,299 @@
+"""Evaluation utilities for SimGCD MNIST category discovery.
+
+This module follows the SimGCD paper's evaluation protocol for clustering
+accuracy (ACC): compute an optimal permutation between predicted cluster IDs
+and ground-truth labels, then measure assignment accuracy.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Iterable, Mapping
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+import torch
+from torch import Tensor
+from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
+
+from simgcd.mnist_embedding_cnn import SimGcdMnistModel
+
+
+@dataclass(frozen=True)
+class EvalBatchOutputs:
+    """Collected model outputs needed for metric computation.
+
+    Shapes:
+    - targets: [N], integer class IDs.
+    - pred_labels: [N], integer predicted IDs from prototype argmax.
+    - is_known_class: [N], bool mask for old/known classes.
+    """
+
+    targets: Tensor
+    pred_labels: Tensor
+    is_known_class: Tensor
+
+
+@dataclass(frozen=True)
+class SplitMetrics:
+    """Scalar metrics for one subset (all/old/new)."""
+
+    num_samples: int
+    acc: float
+    nmi: float
+    ari: float
+
+
+@dataclass(frozen=True)
+class EvaluationReport:
+    """Complete evaluation report with split-wise metrics."""
+
+    num_samples_total: int
+    num_old_samples: int
+    num_new_samples: int
+    all_metrics: SplitMetrics
+    old_metrics: SplitMetrics
+    new_metrics: SplitMetrics
+    global_assignment: dict[int, int]
+    known_classes: list[int]
+
+
+def _require_tensor(batch: Mapping[str, Tensor | int | bool], key: str) -> Tensor:
+    value = batch.get(key)
+    if value is None:
+        raise KeyError(f"batch is missing required key: {key!r}.")
+    if isinstance(value, Tensor):
+        return value
+    return torch.as_tensor(value)
+
+
+def _validate_vector(name: str, value: Tensor, batch_size: int) -> None:
+    if value.ndim != 1:
+        raise ValueError(f"{name} must have shape [B], got {tuple(value.shape)}.")
+    if value.shape[0] != batch_size:
+        raise ValueError(
+            f"{name} must have batch size {batch_size}, got {value.shape[0]}."
+        )
+
+
+def collect_eval_outputs(
+    model: SimGcdMnistModel,
+    loader: Iterable[Mapping[str, Tensor | int | bool]],
+    device: str,
+) -> EvalBatchOutputs:
+    """Collect predictions and metadata for full-dataset evaluation."""
+    model.to(device)
+    model.eval()
+
+    targets_parts: list[Tensor] = []
+    pred_parts: list[Tensor] = []
+    known_parts: list[Tensor] = []
+
+    with torch.no_grad():
+        for batch in loader:
+            view_a = _require_tensor(batch, "view_a").to(device=device)
+            target = _require_tensor(batch, "target").to(dtype=torch.long)
+            is_known_class = _require_tensor(batch, "is_known_class").to(dtype=torch.bool)
+
+            if view_a.ndim != 4:
+                raise ValueError(
+                    f"view_a must have shape [B, C, H, W], got {tuple(view_a.shape)}."
+                )
+
+            batch_size = view_a.shape[0]
+            _validate_vector(name="target", value=target, batch_size=batch_size)
+            _validate_vector(
+                name="is_known_class",
+                value=is_known_class,
+                batch_size=batch_size,
+            )
+
+            hidden_features = model.forward_backbone(view_a)
+            logits = model.forward_prototypes(hidden_features)
+            pred_labels = torch.argmax(logits, dim=1).to(dtype=torch.long)
+
+            targets_parts.append(target.detach().cpu())
+            pred_parts.append(pred_labels.detach().cpu())
+            known_parts.append(is_known_class.detach().cpu())
+
+    if len(targets_parts) == 0:
+        raise ValueError("evaluation loader produced zero batches.")
+
+    targets = torch.cat(targets_parts, dim=0)
+    pred_labels = torch.cat(pred_parts, dim=0)
+    is_known_class = torch.cat(known_parts, dim=0)
+    return EvalBatchOutputs(
+        targets=targets,
+        pred_labels=pred_labels,
+        is_known_class=is_known_class,
+    )
+
+
+def _build_global_assignment(y_true: np.ndarray, y_pred: np.ndarray) -> dict[int, int]:
+    pred_labels = np.unique(y_pred)
+    true_labels = np.unique(y_true)
+    if pred_labels.size == 0:
+        raise ValueError("predicted labels are empty.")
+    if true_labels.size == 0:
+        raise ValueError("ground-truth labels are empty.")
+
+    pred_to_row = {int(label): idx for idx, label in enumerate(pred_labels)}
+    true_to_col = {int(label): idx for idx, label in enumerate(true_labels)}
+    contingency = np.zeros((pred_labels.size, true_labels.size), dtype=np.int64)
+
+    for predicted, target in zip(y_pred.tolist(), y_true.tolist(), strict=True):
+        contingency[pred_to_row[int(predicted)], true_to_col[int(target)]] += 1
+
+    row_ind, col_ind = linear_sum_assignment(-contingency)
+    assignment: dict[int, int] = {}
+    for row_index, col_index in zip(row_ind.tolist(), col_ind.tolist(), strict=True):
+        assignment[int(pred_labels[row_index])] = int(true_labels[col_index])
+    for label in pred_labels.tolist():
+        assignment.setdefault(int(label), -1)
+    return assignment
+
+
+def _compute_acc_with_assignment(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    assignment: Mapping[int, int],
+) -> float:
+    if y_true.size == 0:
+        raise ValueError("cannot compute ACC on empty labels.")
+    mapped_pred = np.array(
+        [assignment.get(int(label), -1) for label in y_pred.tolist()],
+        dtype=np.int64,
+    )
+    return float((mapped_pred == y_true).sum() / y_true.size)
+
+
+def _compute_split_metrics(
+    split_name: str,
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    mask: np.ndarray,
+    assignment: Mapping[int, int],
+) -> SplitMetrics:
+    subset_count = int(mask.sum())
+    if subset_count <= 0:
+        raise ValueError(f"{split_name} subset has zero samples.")
+
+    y_true_subset = y_true[mask]
+    y_pred_subset = y_pred[mask]
+    return SplitMetrics(
+        num_samples=subset_count,
+        acc=_compute_acc_with_assignment(
+            y_true=y_true_subset,
+            y_pred=y_pred_subset,
+            assignment=assignment,
+        ),
+        nmi=float(normalized_mutual_info_score(y_true_subset, y_pred_subset)),
+        ari=float(adjusted_rand_score(y_true_subset, y_pred_subset)),
+    )
+
+
+def compute_evaluation_report(
+    targets: Tensor,
+    pred_labels: Tensor,
+    is_known_class: Tensor,
+    known_classes: list[int],
+) -> EvaluationReport:
+    """Compute all/old/new metrics from collected predictions."""
+    if len(known_classes) == 0:
+        raise ValueError("known_classes must not be empty.")
+    if targets.ndim != 1:
+        raise ValueError(f"targets must have shape [N], got {tuple(targets.shape)}.")
+    if pred_labels.ndim != 1:
+        raise ValueError(
+            f"pred_labels must have shape [N], got {tuple(pred_labels.shape)}."
+        )
+    if is_known_class.ndim != 1:
+        raise ValueError(
+            "is_known_class must have shape [N], "
+            f"got {tuple(is_known_class.shape)}."
+        )
+    if not (
+        targets.shape[0] == pred_labels.shape[0] == is_known_class.shape[0]
+    ):
+        raise ValueError(
+            "targets, pred_labels, and is_known_class must have the same length."
+        )
+    if targets.numel() == 0:
+        raise ValueError("evaluation inputs are empty.")
+
+    y_true = targets.to(dtype=torch.long).cpu().numpy()
+    y_pred = pred_labels.to(dtype=torch.long).cpu().numpy()
+    known_mask = is_known_class.to(dtype=torch.bool).cpu().numpy()
+    global_assignment = _build_global_assignment(y_true=y_true, y_pred=y_pred)
+
+    all_mask = np.ones_like(known_mask, dtype=np.bool_)
+    old_mask = known_mask
+    new_mask = ~known_mask
+
+    all_metrics = _compute_split_metrics(
+        split_name="all",
+        y_true=y_true,
+        y_pred=y_pred,
+        mask=all_mask,
+        assignment=global_assignment,
+    )
+    old_metrics = _compute_split_metrics(
+        split_name="old",
+        y_true=y_true,
+        y_pred=y_pred,
+        mask=old_mask,
+        assignment=global_assignment,
+    )
+    new_metrics = _compute_split_metrics(
+        split_name="new",
+        y_true=y_true,
+        y_pred=y_pred,
+        mask=new_mask,
+        assignment=global_assignment,
+    )
+
+    return EvaluationReport(
+        num_samples_total=int(y_true.shape[0]),
+        num_old_samples=int(old_mask.sum()),
+        num_new_samples=int(new_mask.sum()),
+        all_metrics=all_metrics,
+        old_metrics=old_metrics,
+        new_metrics=new_metrics,
+        global_assignment=global_assignment,
+        known_classes=sorted(known_classes),
+    )
+
+
+def evaluate_model(
+    model: SimGcdMnistModel,
+    loader: Iterable[Mapping[str, Tensor | int | bool]],
+    device: str,
+    known_classes: list[int],
+) -> EvaluationReport:
+    """Run full evaluation from dataloader to split-wise report."""
+    outputs = collect_eval_outputs(model=model, loader=loader, device=device)
+    return compute_evaluation_report(
+        targets=outputs.targets,
+        pred_labels=outputs.pred_labels,
+        is_known_class=outputs.is_known_class,
+        known_classes=known_classes,
+    )
+
+
+def evaluation_report_to_dict(report: EvaluationReport) -> dict[str, object]:
+    """Serialize report dataclass tree into JSON-compatible dict."""
+    return asdict(report)
+
+
+if __name__ == "__main__":
+    # Minimal sanity check on synthetic labels.
+    targets_demo = torch.tensor([0, 0, 1, 1, 2, 2], dtype=torch.long)
+    preds_demo = torch.tensor([2, 2, 0, 0, 1, 1], dtype=torch.long)
+    known_demo = torch.tensor([True, True, True, True, False, False], dtype=torch.bool)
+    demo = compute_evaluation_report(
+        targets=targets_demo,
+        pred_labels=preds_demo,
+        is_known_class=known_demo,
+        known_classes=[0, 1],
+    )
+    print(evaluation_report_to_dict(demo))
