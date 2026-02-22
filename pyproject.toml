@@ -16,10 +16,5 @@ members = [
     ".",
 ]
 
-[tool.uv.sources]
-simgcd = { workspace = true }
-
 [dependency-groups]
-dev = [
-    "simgcd",
-]
+dev = []

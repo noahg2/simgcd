@@ -848,11 +848,6 @@ dependencies = [
     { name = "torchvision" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "simgcd" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "matplotlib", specifier = ">=3.10.8" },
@@ -862,7 +857,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "simgcd", virtual = "." }]
+dev = []
 
 [[package]]
 name = "six"
