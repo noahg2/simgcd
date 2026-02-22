@@ -56,3 +56,6 @@ These demos should be lightweight and support quick sanity checks during increme
 
 ## Environment
 - Use `uv` for Python environment and dependency management.
+
+## Testing
+- Run unit tests from the repository root with: `uv run pytest -q`.

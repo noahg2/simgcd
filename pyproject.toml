@@ -6,6 +6,20 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "matplotlib>=3.10.8",
+    "pytest>=9.0.2",
     "torch>=2.10.0",
     "torchvision>=0.25.0",
+]
+
+[tool.uv.workspace]
+members = [
+    ".",
+]
+
+[tool.uv.sources]
+simgcd = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "simgcd",
 ]
