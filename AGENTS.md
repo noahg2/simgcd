@@ -2,6 +2,7 @@
 
 ## Repository Purpose
 This repository is a clear, readable implementation of the SimGCD approach for generalized category discovery on MNIST.
+The file `2211.11727v4.pdf` is the SimGCD paper and should be used as the primary reference.
 
 The emphasis is:
 - Replicating core SimGCD behavior in a scientifically interpretable way.
