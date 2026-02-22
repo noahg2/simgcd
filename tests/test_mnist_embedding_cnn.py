@@ -1,11 +1,31 @@
 import unittest
+from unittest.mock import patch
 
 import torch
 import torch.nn.functional as nnf
 
 from simgcd.classification_losses import unsupervised_classification_loss
 from simgcd.mnist_embedding_cnn import SimGcdMnistModel
+from simgcd.mnist_gcd_dataset import MnistGcdDataset
 from simgcd.representation_losses import unsupervised_representation_loss
+
+
+class FakeMNIST:
+    def __init__(self, root, train, download, transform):
+        del root, train, download
+        self.transform = transform
+        self.targets = [index % 10 for index in range(40)]
+        self.images = [torch.rand(1, 28, 28) for _ in self.targets]
+
+    def __len__(self):
+        return len(self.targets)
+
+    def __getitem__(self, index):
+        image = self.images[index]
+        target = self.targets[index]
+        if self.transform is not None:
+            image = self.transform(image)
+        return image, target
 
 
 class SimGcdMnistModelTests(unittest.TestCase):
@@ -145,6 +165,43 @@ class SimGcdMnistModelTests(unittest.TestCase):
 
         self.assertEqual(rep_loss.ndim, 0)
         self.assertEqual(cls_loss.ndim, 0)
+        self.assertTrue(torch.isfinite(rep_loss).item())
+        self.assertTrue(torch.isfinite(cls_loss).item())
+
+    def test_dataset_two_views_integrate_with_losses(self):
+        with patch("simgcd.mnist_gcd_dataset.torchvision.datasets.MNIST", FakeMNIST):
+            dataset = MnistGcdDataset(
+                root="./ignored",
+                known_classes=[0, 1, 2, 3, 4],
+                labeled_fraction=0.5,
+                seed=11,
+                train=True,
+                download=False,
+                base_transform=None,
+                pair_transform=lambda image: image + 0.05 * torch.randn_like(image),
+            )
+
+        batch = [dataset[index] for index in range(8)]
+        images_a = torch.stack([sample["view_a"] for sample in batch], dim=0)
+        images_b = torch.stack([sample["view_b"] for sample in batch], dim=0)
+
+        model = SimGcdMnistModel(hidden_dim=32, projection_dim=12, num_prototypes=10)
+        hidden_a, projected_a = model(images_a)
+        hidden_b, projected_b = model(images_b)
+
+        rep_loss = unsupervised_representation_loss(
+            z=nnf.normalize(projected_a, dim=1),
+            z_prime=nnf.normalize(projected_b, dim=1),
+            temperature_u=0.1,
+        )
+        cls_loss = unsupervised_classification_loss(
+            hidden_features_view_a=hidden_a,
+            hidden_features_view_b=hidden_b,
+            prototypes=model.prototypes_c,
+            temperature_s=0.2,
+            temperature_t=0.1,
+            entropy_weight=0.1,
+        )
         self.assertTrue(torch.isfinite(rep_loss).item())
         self.assertTrue(torch.isfinite(cls_loss).item())
 

@@ -44,7 +44,8 @@ class MnistGcdDatasetTests(unittest.TestCase):
             "seed": 123,
             "train": True,
             "download": False,
-            "transform": None,
+            "base_transform": None,
+            "pair_transform": lambda image: image,
         }
         base_kwargs.update(kwargs)
         with patch("simgcd.mnist_gcd_dataset.torchvision.datasets.MNIST", FakeMNIST):
@@ -58,11 +59,20 @@ class MnistGcdDatasetTests(unittest.TestCase):
         dataset = self._make_dataset(known_classes=[0, 1], labeled_fraction=0.4)
         for index in range(len(dataset)):
             sample = dataset[index]
+            self.assertIn("view_a", sample)
+            self.assertIn("view_b", sample)
             if sample["is_labeled"]:
                 self.assertTrue(sample["is_known_class"])
                 self.assertEqual(sample["observed_label"], sample["target"])
             else:
                 self.assertEqual(sample["observed_label"], MnistGcdDataset.UNLABELED_SENTINEL)
+
+    def test_pair_transform_is_applied_independently_to_both_views(self):
+        dataset = self._make_dataset(pair_transform=lambda image: image + torch.rand_like(image))
+        sample = dataset[5]
+        self.assertEqual(tuple(sample["view_a"].shape), (1, 28, 28))
+        self.assertEqual(tuple(sample["view_b"].shape), (1, 28, 28))
+        self.assertFalse(torch.equal(sample["view_a"], sample["view_b"]))
 
     def test_scalar_fraction_is_applied_per_known_class(self):
         dataset = self._make_dataset(known_classes=[0, 1, 2], labeled_fraction=0.3)

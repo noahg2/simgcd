@@ -24,10 +24,12 @@ class MnistGcdSample(TypedDict):
     """Single SimGCD training sample.
 
     Shapes:
-    - image: depends on transform, typically [1, 28, 28] for MNIST tensors.
+    - view_a: typically [1, 28, 28] for MNIST tensors.
+    - view_b: typically [1, 28, 28] for MNIST tensors.
     """
 
-    image: Tensor
+    view_a: Tensor
+    view_b: Tensor
     target: int
     observed_label: int
     is_labeled: bool
@@ -46,7 +48,8 @@ class MnistGcdDataset(Dataset[MnistGcdSample]):
         seed: RNG seed for deterministic label-mask sampling.
         train: Whether to use MNIST train split.
         download: Whether torchvision may download MNIST.
-        transform: Transform applied by torchvision MNIST to images.
+        base_transform: Canonical transform from raw MNIST image to tensor.
+        pair_transform: Stochastic transform sampled independently per view.
     """
 
     UNLABELED_SENTINEL = -1
@@ -60,14 +63,16 @@ class MnistGcdDataset(Dataset[MnistGcdSample]):
         seed: int,
         train: bool,
         download: bool,
-        transform: Callable[[Any], Tensor] | None,
+        base_transform: Callable[[Any], Tensor] | None,
+        pair_transform: Callable[[Tensor], Tensor],
     ) -> None:
         self._mnist = torchvision.datasets.MNIST(
             root=root,
             train=train,
             download=download,
-            transform=transform,
+            transform=base_transform,
         )
+        self._pair_transform = pair_transform
         self._targets = torch.as_tensor(self._mnist.targets, dtype=torch.long)
         self._known_classes = self._validate_known_classes(known_classes)
         self._fraction_by_class = self._resolve_fraction_by_class(
@@ -86,16 +91,37 @@ class MnistGcdDataset(Dataset[MnistGcdSample]):
     def __len__(self) -> int:
         return len(self._mnist)
 
+    @staticmethod
+    def _validate_view_tensor(name: str, view: Tensor) -> None:
+        if view.ndim != 3:
+            raise ValueError(f"{name} must have shape [C, H, W], got {tuple(view.shape)}.")
+        if view.shape[0] != 1:
+            raise ValueError(f"{name} must have one MNIST channel, got C={view.shape[0]}.")
+        if view.shape[1] != 28 or view.shape[2] != 28:
+            raise ValueError(
+                f"{name} must have MNIST spatial size 28x28, got {view.shape[1]}x{view.shape[2]}."
+            )
+
     def __getitem__(self, index: int) -> MnistGcdSample:
         image, target = self._mnist[index]
         if not isinstance(image, Tensor):
             image = tvf.pil_to_tensor(image).to(dtype=torch.float32) / 255.0
+        # Eq. (1)/(2)/(4) consume paired random views (x_i, x_i') of each sample.
+        view_a = self._pair_transform(image)
+        view_b = self._pair_transform(image)
+        if not isinstance(view_a, Tensor):
+            raise TypeError(f"pair_transform must return Tensor for view_a, got {type(view_a)!r}.")
+        if not isinstance(view_b, Tensor):
+            raise TypeError(f"pair_transform must return Tensor for view_b, got {type(view_b)!r}.")
+        self._validate_view_tensor(name="view_a", view=view_a)
+        self._validate_view_tensor(name="view_b", view=view_b)
         target_int = int(target)
         is_known_class = bool(self._is_known_class[index].item())
         is_labeled = bool(self._is_labeled[index].item())
         observed_label = target_int if is_labeled else self.UNLABELED_SENTINEL
         return MnistGcdSample(
-            image=image,
+            view_a=view_a,
+            view_b=view_b,
             target=target_int,
             observed_label=observed_label,
             is_labeled=is_labeled,
@@ -224,7 +250,29 @@ class MnistGcdDataset(Dataset[MnistGcdSample]):
 
 if __name__ == "__main__":
     import matplotlib.pyplot as plt
-    from torchvision.transforms import ToTensor
+    from simgcd.mnist_augmentations import (
+        MnistAugmentationConfig,
+        build_mnist_pair_transform,
+    )
+    from torchvision.transforms import v2
+
+    base_transform = v2.Compose([v2.ToImage(), v2.ToDtype(dtype=torch.float32, scale=True)])
+    pair_transform = build_mnist_pair_transform(
+        MnistAugmentationConfig(
+            rotation_degrees=15.0,
+            translate_x_fraction=0.1,
+            translate_y_fraction=0.1,
+            scale_min=0.9,
+            scale_max=1.1,
+            shear_degrees=8.0,
+            blur_probability=0.2,
+            blur_kernel_size=3,
+            blur_sigma_min=0.1,
+            blur_sigma_max=1.0,
+            normalize_mean=0.1307,
+            normalize_std=0.3081,
+        )
+    )
 
     dataset = MnistGcdDataset(
         root="./data",
@@ -233,7 +281,8 @@ if __name__ == "__main__":
         seed=7,
         train=True,
         download=True,
-        transform=ToTensor(),
+        base_transform=base_transform,
+        pair_transform=pair_transform,
     )
     stats = dataset.get_split_stats()
     print("Split summary:", {k: v for k, v in stats.items() if k != "per_class"})
@@ -241,7 +290,7 @@ if __name__ == "__main__":
     figure, axes = plt.subplots(nrows=3, ncols=3, figsize=(9, 9))
     for sample_index, axis in enumerate(axes.flat):
         sample = dataset[sample_index]
-        image = sample["image"].squeeze(0)
+        image = sample["view_a"].squeeze(0)
         axis.imshow(image, cmap="gray")
         axis.set_title(
             (
