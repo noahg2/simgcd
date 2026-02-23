@@ -12,7 +12,12 @@ from torch import Tensor
 from torch.utils.data import DataLoader
 from torchvision.transforms import v2
 
-from simgcd.evaluation import evaluate_model, evaluation_report_to_dict
+from simgcd.evaluation import (
+    collect_eval_outputs,
+    compute_evaluation_report,
+    evaluation_report_to_dict,
+    save_tsne_projection_figure,
+)
 from simgcd.mnist_embedding_cnn import SimGcdMnistModel
 from simgcd.mnist_gcd_dataset import LabelFractionSpec, MnistGcdDataset
 
@@ -115,6 +120,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     parser.add_argument("--checkpoint-path", type=str, required=True)
     parser.add_argument("--eval-metrics-path", type=str, required=False)
+    parser.add_argument("--tsne-plot-path", type=str, required=True)
+    parser.add_argument("--tsne-perplexity", type=float, required=True)
+    parser.add_argument("--tsne-learning-rate", type=float, required=True)
+    parser.add_argument("--tsne-max-iter", type=int, required=True)
+    parser.add_argument("--tsne-random-state", type=int, required=True)
     return parser
 
 
@@ -190,11 +200,23 @@ def run_from_args(args: argparse.Namespace) -> int:
         num_prototypes=args.num_prototypes,
         device=args.device,
     )
-    report = evaluate_model(
-        model=model,
-        loader=loader,
-        device=args.device,
+    outputs = collect_eval_outputs(model=model, loader=loader, device=args.device)
+    report = compute_evaluation_report(
+        targets=outputs.targets,
+        pred_labels=outputs.pred_labels,
+        is_known_class=outputs.is_known_class,
         known_classes=args.known_classes,
+    )
+    save_tsne_projection_figure(
+        hidden_features=outputs.hidden_features,
+        targets=outputs.targets,
+        is_known_class=outputs.is_known_class,
+        known_classes=args.known_classes,
+        output_path=args.tsne_plot_path,
+        perplexity=args.tsne_perplexity,
+        learning_rate=args.tsne_learning_rate,
+        max_iter=args.tsne_max_iter,
+        random_state=args.tsne_random_state,
     )
 
     print(
@@ -230,6 +252,7 @@ def run_from_args(args: argparse.Namespace) -> int:
             "ari": report.new_metrics.ari,
         },
     )
+    print("t-SNE plot:", {"path": args.tsne_plot_path})
 
     _write_metrics(path_text=args.eval_metrics_path, payload=evaluation_report_to_dict(report))
     return 0

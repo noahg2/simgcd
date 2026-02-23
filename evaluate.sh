@@ -16,4 +16,9 @@ uv run python evaluate.py \
     --normalize-mean 0.1307 \
     --normalize-std 0.3081 \
     --checkpoint-path ./artifacts/model.pt \
-    --eval-metrics-path ./artifacts/eval_metrics.json
+    --eval-metrics-path ./artifacts/eval_metrics.json \
+    --tsne-plot-path ./artifacts/eval_tsne.png \
+    --tsne-perplexity 30.0 \
+    --tsne-learning-rate 200.0 \
+    --tsne-max-iter 1000 \
+    --tsne-random-state 7

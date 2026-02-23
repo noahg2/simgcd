@@ -8,12 +8,15 @@ and ground-truth labels, then measure assignment accuracy.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Iterable, Mapping
 
+import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 import torch
 from torch import Tensor
+from sklearn.manifold import TSNE
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 
 from simgcd.mnist_embedding_cnn import SimGcdMnistModel
@@ -27,11 +30,13 @@ class EvalBatchOutputs:
     - targets: [N], integer class IDs.
     - pred_labels: [N], integer predicted IDs from prototype argmax.
     - is_known_class: [N], bool mask for old/known classes.
+    - hidden_features: [N, D], backbone features h=f(x) for representation plots.
     """
 
     targets: Tensor
     pred_labels: Tensor
     is_known_class: Tensor
+    hidden_features: Tensor
 
 
 @dataclass(frozen=True)
@@ -88,6 +93,7 @@ def collect_eval_outputs(
     targets_parts: list[Tensor] = []
     pred_parts: list[Tensor] = []
     known_parts: list[Tensor] = []
+    hidden_parts: list[Tensor] = []
 
     with torch.no_grad():
         for batch in loader:
@@ -109,12 +115,23 @@ def collect_eval_outputs(
             )
 
             hidden_features = model.forward_backbone(view_a)
+            if hidden_features.ndim != 2:
+                raise ValueError(
+                    "backbone output must have shape [B, D], "
+                    f"got {tuple(hidden_features.shape)}."
+                )
+            if hidden_features.shape[0] != batch_size:
+                raise ValueError(
+                    "backbone output batch size must match inputs, got "
+                    f"{hidden_features.shape[0]} vs {batch_size}."
+                )
             logits = model.forward_prototypes(hidden_features)
             pred_labels = torch.argmax(logits, dim=1).to(dtype=torch.long)
 
             targets_parts.append(target.detach().cpu())
             pred_parts.append(pred_labels.detach().cpu())
             known_parts.append(is_known_class.detach().cpu())
+            hidden_parts.append(hidden_features.detach().cpu())
 
     if len(targets_parts) == 0:
         raise ValueError("evaluation loader produced zero batches.")
@@ -122,10 +139,12 @@ def collect_eval_outputs(
     targets = torch.cat(targets_parts, dim=0)
     pred_labels = torch.cat(pred_parts, dim=0)
     is_known_class = torch.cat(known_parts, dim=0)
+    hidden_features = torch.cat(hidden_parts, dim=0)
     return EvalBatchOutputs(
         targets=targets,
         pred_labels=pred_labels,
         is_known_class=is_known_class,
+        hidden_features=hidden_features,
     )
 
 
@@ -278,6 +297,122 @@ def evaluate_model(
         is_known_class=outputs.is_known_class,
         known_classes=known_classes,
     )
+
+
+def save_tsne_projection_figure(
+    hidden_features: Tensor,
+    targets: Tensor,
+    is_known_class: Tensor,
+    known_classes: list[int],
+    output_path: str,
+    perplexity: float,
+    learning_rate: float,
+    max_iter: int,
+    random_state: int,
+) -> None:
+    """Save a t-SNE visualization of backbone features.
+
+    Following the paper's representation-visualization style (Fig. 14), we use
+    a 2D t-SNE projection of backbone features h=f(x). Points are colored by
+    ground-truth class and use marker shape to indicate old/new membership.
+    """
+    if hidden_features.ndim != 2:
+        raise ValueError(
+            "hidden_features must have shape [N, D], "
+            f"got {tuple(hidden_features.shape)}."
+        )
+    num_samples = hidden_features.shape[0]
+    if num_samples <= 0:
+        raise ValueError("hidden_features must contain at least one sample.")
+    if targets.ndim != 1:
+        raise ValueError(f"targets must have shape [N], got {tuple(targets.shape)}.")
+    if is_known_class.ndim != 1:
+        raise ValueError(
+            "is_known_class must have shape [N], "
+            f"got {tuple(is_known_class.shape)}."
+        )
+    if not (
+        targets.shape[0] == is_known_class.shape[0] == num_samples
+    ):
+        raise ValueError(
+            "hidden_features, targets, and is_known_class must have the same sample count."
+        )
+    if perplexity <= 0.0:
+        raise ValueError(f"perplexity must be positive, got {perplexity}.")
+    if perplexity >= float(num_samples):
+        raise ValueError(
+            f"perplexity must be < num_samples ({num_samples}), got {perplexity}."
+        )
+    if learning_rate <= 0.0:
+        raise ValueError(f"learning_rate must be positive, got {learning_rate}.")
+    if max_iter <= 0:
+        raise ValueError(f"max_iter must be positive, got {max_iter}.")
+    if len(known_classes) == 0:
+        raise ValueError("known_classes must not be empty.")
+
+    features_np = hidden_features.to(dtype=torch.float32).cpu().numpy()
+    targets_np = targets.to(dtype=torch.long).cpu().numpy()
+    known_mask_np = is_known_class.to(dtype=torch.bool).cpu().numpy()
+
+    tsne = TSNE(
+        n_components=2,
+        perplexity=perplexity,
+        learning_rate=learning_rate,
+        max_iter=max_iter,
+        init="pca",
+        random_state=random_state,
+    )
+    coordinates = tsne.fit_transform(features_np)
+
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    unique_classes = sorted(np.unique(targets_np).tolist())
+    color_map = plt.colormaps["tab10"]
+    class_to_color = {
+        class_id: color_map(index % 10) for index, class_id in enumerate(unique_classes)
+    }
+
+    figure, axis = plt.subplots(figsize=(10.0, 8.0))
+    for class_id in unique_classes:
+        class_mask = targets_np == class_id
+        class_color = class_to_color[class_id]
+
+        old_mask = class_mask & known_mask_np
+        if int(old_mask.sum()) > 0:
+            axis.scatter(
+                coordinates[old_mask, 0],
+                coordinates[old_mask, 1],
+                s=12.0,
+                marker="o",
+                c=[class_color],
+                alpha=0.8,
+                linewidths=0.2,
+                edgecolors="black",
+                label=f"class {class_id} (old)",
+            )
+
+        new_mask = class_mask & (~known_mask_np)
+        if int(new_mask.sum()) > 0:
+            axis.scatter(
+                coordinates[new_mask, 0],
+                coordinates[new_mask, 1],
+                s=12.0,
+                marker="x",
+                c=[class_color],
+                alpha=0.8,
+                linewidths=0.7,
+                label=f"class {class_id} (new)",
+            )
+
+    axis.set_title("SimGCD MNIST t-SNE of Backbone Features")
+    axis.set_xlabel("t-SNE dim 1")
+    axis.set_ylabel("t-SNE dim 2")
+    axis.grid(True, linewidth=0.3, alpha=0.3)
+    axis.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8)
+    figure.tight_layout()
+    figure.savefig(output, dpi=180)
+    plt.close(figure)
 
 
 def evaluation_report_to_dict(report: EvaluationReport) -> dict[str, object]:

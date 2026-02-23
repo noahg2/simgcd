@@ -44,7 +44,12 @@ class _FakeMnistGcdDataset:
 
 
 class EvaluateEntrypointTests(unittest.TestCase):
-    def _make_args(self, checkpoint_path: str, eval_metrics_path: str) -> argparse.Namespace:
+    def _make_args(
+        self,
+        checkpoint_path: str,
+        eval_metrics_path: str,
+        tsne_plot_path: str,
+    ) -> argparse.Namespace:
         return argparse.Namespace(
             data_root="./ignored",
             known_classes=[0, 1],
@@ -64,18 +69,25 @@ class EvaluateEntrypointTests(unittest.TestCase):
             normalize_std=0.3081,
             checkpoint_path=checkpoint_path,
             eval_metrics_path=eval_metrics_path,
+            tsne_plot_path=tsne_plot_path,
+            tsne_perplexity=2.0,
+            tsne_learning_rate=50.0,
+            tsne_max_iter=500,
+            tsne_random_state=13,
         )
 
     def test_run_from_args_smoke(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             checkpoint_path = str(Path(tmp_dir) / "model.pt")
             eval_metrics_path = str(Path(tmp_dir) / "eval_metrics.json")
+            tsne_plot_path = str(Path(tmp_dir) / "eval_tsne.png")
             model = SimGcdMnistModel(hidden_dim=16, projection_dim=8, num_prototypes=10)
             torch.save(model.state_dict(), checkpoint_path)
 
             args = self._make_args(
                 checkpoint_path=checkpoint_path,
                 eval_metrics_path=eval_metrics_path,
+                tsne_plot_path=tsne_plot_path,
             )
 
             with patch.object(evaluate, "MnistGcdDataset", _FakeMnistGcdDataset):
@@ -83,6 +95,7 @@ class EvaluateEntrypointTests(unittest.TestCase):
 
             self.assertEqual(exit_code, 0)
             self.assertTrue(Path(eval_metrics_path).exists())
+            self.assertTrue(Path(tsne_plot_path).exists())
             payload = json.loads(Path(eval_metrics_path).read_text(encoding="utf-8"))
             self.assertEqual(payload["num_samples_total"], 4)
             self.assertIn("all_metrics", payload)

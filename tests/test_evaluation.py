@@ -1,8 +1,10 @@
 import unittest
+from pathlib import Path
+import tempfile
 
 import torch
 
-from simgcd.evaluation import compute_evaluation_report
+from simgcd.evaluation import compute_evaluation_report, save_tsne_projection_figure
 
 
 class EvaluationMetricsTests(unittest.TestCase):
@@ -79,6 +81,49 @@ class EvaluationMetricsTests(unittest.TestCase):
                 pred_labels=pred_labels,
                 is_known_class=is_known,
                 known_classes=[0, 1, 2, 3],
+            )
+
+    def test_save_tsne_projection_figure_writes_png(self):
+        torch.manual_seed(0)
+        hidden_features = torch.randn(12, 8)
+        targets = torch.tensor([0, 0, 1, 1, 2, 2, 0, 1, 2, 0, 1, 2], dtype=torch.long)
+        is_known = torch.tensor(
+            [True, True, True, True, False, False, True, True, False, True, True, False],
+            dtype=torch.bool,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output = Path(tmp_dir) / "tsne.png"
+            save_tsne_projection_figure(
+                hidden_features=hidden_features,
+                targets=targets,
+                is_known_class=is_known,
+                known_classes=[0, 1],
+                output_path=str(output),
+                perplexity=5.0,
+                learning_rate=100.0,
+                max_iter=500,
+                random_state=7,
+            )
+            self.assertTrue(output.exists())
+            self.assertGreater(output.stat().st_size, 0)
+
+    def test_save_tsne_projection_figure_rejects_invalid_perplexity(self):
+        hidden_features = torch.randn(4, 8)
+        targets = torch.tensor([0, 1, 2, 3], dtype=torch.long)
+        is_known = torch.tensor([True, True, False, False], dtype=torch.bool)
+
+        with self.assertRaisesRegex(ValueError, "perplexity must be < num_samples"):
+            save_tsne_projection_figure(
+                hidden_features=hidden_features,
+                targets=targets,
+                is_known_class=is_known,
+                known_classes=[0, 1],
+                output_path="ignored.png",
+                perplexity=4.0,
+                learning_rate=100.0,
+                max_iter=500,
+                random_state=7,
             )
 
 
