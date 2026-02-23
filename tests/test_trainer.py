@@ -5,7 +5,11 @@ from torch.utils.data import DataLoader, Dataset
 
 from simgcd.mnist_embedding_cnn import SimGcdMnistModel
 from simgcd.trainer import build_optimizer, fit, train_one_epoch
-from simgcd.training_config import SimGcdLossConfig, SimGcdOptimizerConfig
+from simgcd.training_config import (
+    SimGcdLossConfig,
+    SimGcdOptimizerConfig,
+    SimGcdScheduleConfig,
+)
 
 
 class _TinyTrainDataset(Dataset[dict[str, torch.Tensor]]):
@@ -40,6 +44,15 @@ class TrainerTests(unittest.TestCase):
             temperature_s=0.1,
             temperature_t=0.07,
             entropy_weight=0.1,
+        )
+
+    def _make_schedule_config(self) -> SimGcdScheduleConfig:
+        return SimGcdScheduleConfig(
+            teacher_temperature_mode="cosine_warmup",
+            teacher_temperature_start=0.07,
+            teacher_temperature_end=0.04,
+            teacher_temperature_warmup_epochs=2,
+            lr_schedule_mode="constant",
         )
 
     def test_build_optimizer_supports_expected_names(self):
@@ -132,12 +145,17 @@ class TrainerTests(unittest.TestCase):
             train_loader=loader,
             optimizer=optimizer,
             loss_config=self._make_loss_config(),
+            schedule_config=self._make_schedule_config(),
             device="cpu",
             num_epochs=2,
+            base_learning_rate=1e-3,
         )
         self.assertEqual(len(history), 2)
         self.assertEqual(history[0].epoch_index, 0)
         self.assertEqual(history[1].epoch_index, 1)
+        self.assertGreater(history[0].temperature_t, history[1].temperature_t)
+        self.assertAlmostEqual(history[0].learning_rate, 1e-3, places=8)
+        self.assertAlmostEqual(history[1].learning_rate, 1e-3, places=8)
 
 
 if __name__ == "__main__":

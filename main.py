@@ -22,6 +22,7 @@ from simgcd.training_config import (
     SimGcdModelConfig,
     SimGcdOptimizerConfig,
     SimGcdRuntimeConfig,
+    SimGcdScheduleConfig,
 )
 
 
@@ -137,6 +138,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--weight-decay", type=float, required=True)
     parser.add_argument("--momentum", type=float, required=True)
 
+    # Schedules
+    parser.add_argument("--teacher-temperature-mode", type=str, required=True)
+    parser.add_argument("--teacher-temperature-start", type=float, required=True)
+    parser.add_argument("--teacher-temperature-end", type=float, required=True)
+    parser.add_argument("--teacher-temperature-warmup-epochs", type=int, required=True)
+    parser.add_argument("--lr-schedule-mode", type=str, required=True)
+
     # Runtime
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--num-epochs", type=int, required=True)
@@ -193,6 +201,13 @@ def _build_configs(args: argparse.Namespace) -> tuple[SimGcdExperimentConfig, Mn
             learning_rate=args.learning_rate,
             weight_decay=args.weight_decay,
             momentum=args.momentum,
+        ),
+        schedule=SimGcdScheduleConfig(
+            teacher_temperature_mode=args.teacher_temperature_mode,
+            teacher_temperature_start=args.teacher_temperature_start,
+            teacher_temperature_end=args.teacher_temperature_end,
+            teacher_temperature_warmup_epochs=args.teacher_temperature_warmup_epochs,
+            lr_schedule_mode=args.lr_schedule_mode,
         ),
         runtime=SimGcdRuntimeConfig(
             seed=args.seed,
@@ -284,8 +299,10 @@ def run_from_args(args: argparse.Namespace) -> int:
         train_loader=loader,
         optimizer=optimizer,
         loss_config=experiment.loss,
+        schedule_config=experiment.schedule,
         device=experiment.runtime.device,
         num_epochs=experiment.runtime.num_epochs,
+        base_learning_rate=experiment.optimizer.learning_rate,
     )
 
     for metrics in history:

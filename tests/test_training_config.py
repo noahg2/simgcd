@@ -7,6 +7,7 @@ from simgcd.training_config import (
     SimGcdModelConfig,
     SimGcdOptimizerConfig,
     SimGcdRuntimeConfig,
+    SimGcdScheduleConfig,
 )
 
 
@@ -39,6 +40,13 @@ class TrainingConfigTests(unittest.TestCase):
                 weight_decay=1e-4,
                 momentum=0.9,
             ),
+            schedule=SimGcdScheduleConfig(
+                teacher_temperature_mode="cosine_warmup",
+                teacher_temperature_start=0.07,
+                teacher_temperature_end=0.04,
+                teacher_temperature_warmup_epochs=30,
+                lr_schedule_mode="constant",
+            ),
             runtime=SimGcdRuntimeConfig(seed=7, num_epochs=200, device="cpu"),
         )
         self.assertEqual(config.data.batch_size, 128)
@@ -63,6 +71,32 @@ class TrainingConfigTests(unittest.TestCase):
                 temperature_s=0.1,
                 temperature_t=0.07,
                 entropy_weight=-0.01,
+            )
+
+    def test_invalid_schedule_config_raises(self):
+        with self.assertRaises(ValueError):
+            _ = SimGcdScheduleConfig(
+                teacher_temperature_mode="linear",
+                teacher_temperature_start=0.07,
+                teacher_temperature_end=0.04,
+                teacher_temperature_warmup_epochs=30,
+                lr_schedule_mode="constant",
+            )
+        with self.assertRaises(ValueError):
+            _ = SimGcdScheduleConfig(
+                teacher_temperature_mode="cosine_warmup",
+                teacher_temperature_start=0.07,
+                teacher_temperature_end=0.04,
+                teacher_temperature_warmup_epochs=0,
+                lr_schedule_mode="constant",
+            )
+        with self.assertRaises(ValueError):
+            _ = SimGcdScheduleConfig(
+                teacher_temperature_mode="cosine_warmup",
+                teacher_temperature_start=0.07,
+                teacher_temperature_end=0.04,
+                teacher_temperature_warmup_epochs=30,
+                lr_schedule_mode="cosine",
             )
 
 

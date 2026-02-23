@@ -21,3 +21,15 @@ Representation and classification losses can consume these paired views directly
 - `build_mnist_pair_transform(config)`: one stochastic transform sampled independently for each view
 
 No augmentation hyperparameters are hidden in defaults; all values are explicit in config construction.
+
+## Schedule-controlled parameters
+
+The reference paper controls two key hyperparameters with schedules:
+
+- Learning rate (paper: cosine decay over training).
+- Teacher temperature `tau_t` in the self-distillation classification objective.
+
+In this repository stage, `tau_t` schedule is integrated explicitly via
+`SimGcdScheduleConfig` and epoch-wise resolution in the trainer.
+Learning rate schedule mode is also explicit in config/CLI and currently
+set to `constant` to preserve a deliberate ablation from the paper.

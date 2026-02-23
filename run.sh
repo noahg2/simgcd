@@ -22,6 +22,11 @@ uv run python main.py \
     --learning-rate 0.1 \
     --weight-decay 0.0001 \
     --momentum 0.9 \
+    --teacher-temperature-mode cosine_warmup \
+    --teacher-temperature-start 0.07 \
+    --teacher-temperature-end 0.04 \
+    --teacher-temperature-warmup-epochs 30 \
+    --lr-schedule-mode constant \
     --seed 7 \
     --num-epochs 5 \
     --device cpu \

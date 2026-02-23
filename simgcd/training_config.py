@@ -102,6 +102,38 @@ class SimGcdOptimizerConfig:
 
 
 @dataclass(frozen=True)
+class SimGcdScheduleConfig:
+    """Schedule controls for time-varying hyperparameters in training."""
+
+    teacher_temperature_mode: str
+    teacher_temperature_start: float
+    teacher_temperature_end: float
+    teacher_temperature_warmup_epochs: int
+    lr_schedule_mode: str
+
+    def __post_init__(self) -> None:
+        teacher_mode = self.teacher_temperature_mode.strip().lower()
+        if teacher_mode != "cosine_warmup":
+            raise ValueError(
+                "teacher_temperature_mode must be 'cosine_warmup', "
+                f"got {self.teacher_temperature_mode!r}."
+            )
+        if self.teacher_temperature_start <= 0.0:
+            raise ValueError("teacher_temperature_start must be positive.")
+        if self.teacher_temperature_end <= 0.0:
+            raise ValueError("teacher_temperature_end must be positive.")
+        if self.teacher_temperature_warmup_epochs <= 0:
+            raise ValueError("teacher_temperature_warmup_epochs must be positive.")
+
+        lr_mode = self.lr_schedule_mode.strip().lower()
+        if lr_mode != "constant":
+            raise ValueError(
+                "lr_schedule_mode must be 'constant' for this pipeline stage, "
+                f"got {self.lr_schedule_mode!r}."
+            )
+
+
+@dataclass(frozen=True)
 class SimGcdRuntimeConfig:
     """Run-level controls that affect reproducibility and execution."""
 
@@ -124,6 +156,7 @@ class SimGcdExperimentConfig:
     model: SimGcdModelConfig
     loss: SimGcdLossConfig
     optimizer: SimGcdOptimizerConfig
+    schedule: SimGcdScheduleConfig
     runtime: SimGcdRuntimeConfig
 
 
@@ -154,6 +187,13 @@ if __name__ == "__main__":
             learning_rate=0.1,
             weight_decay=1e-4,
             momentum=0.9,
+        ),
+        schedule=SimGcdScheduleConfig(
+            teacher_temperature_mode="cosine_warmup",
+            teacher_temperature_start=0.07,
+            teacher_temperature_end=0.04,
+            teacher_temperature_warmup_epochs=30,
+            lr_schedule_mode="constant",
         ),
         runtime=SimGcdRuntimeConfig(seed=7, num_epochs=200, device="cpu"),
     )
