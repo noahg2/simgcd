@@ -125,6 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tsne-learning-rate", type=float, required=True)
     parser.add_argument("--tsne-max-iter", type=int, required=True)
     parser.add_argument("--tsne-random-state", type=int, required=True)
+    parser.add_argument("--tsne-max-samples", type=int, required=False)
     parser.add_argument("--show-progress", type=_parse_bool, required=False, default=True)
     return parser
 
@@ -249,6 +250,7 @@ def run_from_args(args: argparse.Namespace) -> int:
         learning_rate=args.tsne_learning_rate,
         max_iter=args.tsne_max_iter,
         random_state=args.tsne_random_state,
+        max_samples=args.tsne_max_samples,
     )
 
     print(

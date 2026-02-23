@@ -49,6 +49,7 @@ class EvaluateEntrypointTests(unittest.TestCase):
         checkpoint_path: str,
         eval_metrics_path: str,
         tsne_plot_path: str,
+        tsne_max_samples: int | None = None,
     ) -> argparse.Namespace:
         return argparse.Namespace(
             data_root="./ignored",
@@ -74,6 +75,7 @@ class EvaluateEntrypointTests(unittest.TestCase):
             tsne_learning_rate=50.0,
             tsne_max_iter=500,
             tsne_random_state=13,
+            tsne_max_samples=tsne_max_samples,
             show_progress=True,
         )
 
@@ -103,6 +105,28 @@ class EvaluateEntrypointTests(unittest.TestCase):
             self.assertIn("old_metrics", payload)
             self.assertIn("new_metrics", payload)
             self.assertIn("global_assignment", payload)
+
+    def test_run_from_args_smoke_with_tsne_subsample(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            checkpoint_path = str(Path(tmp_dir) / "model.pt")
+            eval_metrics_path = str(Path(tmp_dir) / "eval_metrics.json")
+            tsne_plot_path = str(Path(tmp_dir) / "eval_tsne.png")
+            model = SimGcdMnistModel(hidden_dim=16, projection_dim=8, num_prototypes=10)
+            torch.save(model.state_dict(), checkpoint_path)
+
+            args = self._make_args(
+                checkpoint_path=checkpoint_path,
+                eval_metrics_path=eval_metrics_path,
+                tsne_plot_path=tsne_plot_path,
+                tsne_max_samples=3,
+            )
+
+            with patch.object(evaluate, "MnistGcdDataset", _FakeMnistGcdDataset):
+                exit_code = evaluate.run_from_args(args)
+
+            self.assertEqual(exit_code, 0)
+            self.assertTrue(Path(eval_metrics_path).exists())
+            self.assertTrue(Path(tsne_plot_path).exists())
 
 
 if __name__ == "__main__":

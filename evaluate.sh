@@ -22,4 +22,5 @@ uv run python evaluate.py \
     --tsne-learning-rate 200.0 \
     --tsne-max-iter 1000 \
     --tsne-random-state 7 \
+    --tsne-max-samples 3000 \
     --show-progress true

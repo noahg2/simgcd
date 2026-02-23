@@ -150,6 +150,31 @@ class EvaluationMetricsTests(unittest.TestCase):
                 learning_rate=100.0,
                 max_iter=500,
                 random_state=7,
+                max_samples=None,
+            )
+            self.assertTrue(output.exists())
+            self.assertGreater(output.stat().st_size, 0)
+
+    def test_save_tsne_projection_figure_writes_png_with_subsampling(self):
+        torch.manual_seed(0)
+        hidden_features = torch.randn(20, 8)
+        targets = torch.tensor([index % 4 for index in range(20)], dtype=torch.long)
+        is_known = torch.tensor([index % 2 == 0 for index in range(20)], dtype=torch.bool)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output = Path(tmp_dir) / "tsne_subsampled.png"
+            save_tsne_projection_figure(
+                hidden_features=hidden_features,
+                pred_labels=targets,
+                targets=targets,
+                is_known_class=is_known,
+                known_classes=[0, 1],
+                output_path=str(output),
+                perplexity=5.0,
+                learning_rate=100.0,
+                max_iter=500,
+                random_state=7,
+                max_samples=10,
             )
             self.assertTrue(output.exists())
             self.assertGreater(output.stat().st_size, 0)
@@ -171,6 +196,47 @@ class EvaluationMetricsTests(unittest.TestCase):
                 learning_rate=100.0,
                 max_iter=500,
                 random_state=7,
+                max_samples=None,
+            )
+
+    def test_save_tsne_projection_figure_rejects_invalid_max_samples(self):
+        hidden_features = torch.randn(8, 8)
+        targets = torch.tensor([index % 4 for index in range(8)], dtype=torch.long)
+        is_known = torch.tensor([True, True, False, False, True, True, False, False], dtype=torch.bool)
+
+        with self.assertRaisesRegex(ValueError, "max_samples must be positive"):
+            save_tsne_projection_figure(
+                hidden_features=hidden_features,
+                pred_labels=targets,
+                targets=targets,
+                is_known_class=is_known,
+                known_classes=[0, 1],
+                output_path="ignored.png",
+                perplexity=3.0,
+                learning_rate=100.0,
+                max_iter=500,
+                random_state=7,
+                max_samples=0,
+            )
+
+    def test_save_tsne_projection_figure_perplexity_checked_after_subsampling(self):
+        hidden_features = torch.randn(12, 8)
+        targets = torch.tensor([index % 3 for index in range(12)], dtype=torch.long)
+        is_known = torch.tensor([index % 2 == 0 for index in range(12)], dtype=torch.bool)
+
+        with self.assertRaisesRegex(ValueError, "after t-SNE subsampling"):
+            save_tsne_projection_figure(
+                hidden_features=hidden_features,
+                pred_labels=targets,
+                targets=targets,
+                is_known_class=is_known,
+                known_classes=[0, 1],
+                output_path="ignored.png",
+                perplexity=6.0,
+                learning_rate=100.0,
+                max_iter=500,
+                random_state=7,
+                max_samples=6,
             )
 
 

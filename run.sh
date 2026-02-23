@@ -28,7 +28,7 @@ uv run python main.py \
     --teacher-temperature-warmup-epochs 30 \
     --lr-schedule-mode constant \
     --seed 7 \
-    --num-epochs 5 \
+    --num-epochs 10 \
     --device cpu \
     --rotation-degrees 15.0 \
     --translate-x-fraction 0.1 \

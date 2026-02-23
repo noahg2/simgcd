@@ -328,6 +328,7 @@ def save_tsne_projection_figure(
     learning_rate: float,
     max_iter: int,
     random_state: int,
+    max_samples: int | None,
 ) -> None:
     """Save t-SNE visualizations of backbone features.
 
@@ -364,14 +365,12 @@ def save_tsne_projection_figure(
         )
     if perplexity <= 0.0:
         raise ValueError(f"perplexity must be positive, got {perplexity}.")
-    if perplexity >= float(num_samples):
-        raise ValueError(
-            f"perplexity must be < num_samples ({num_samples}), got {perplexity}."
-        )
     if learning_rate <= 0.0:
         raise ValueError(f"learning_rate must be positive, got {learning_rate}.")
     if max_iter <= 0:
         raise ValueError(f"max_iter must be positive, got {max_iter}.")
+    if max_samples is not None and max_samples <= 0:
+        raise ValueError(f"max_samples must be positive when provided, got {max_samples}.")
     if len(known_classes) == 0:
         raise ValueError("known_classes must not be empty.")
 
@@ -379,6 +378,24 @@ def save_tsne_projection_figure(
     pred_labels_np = pred_labels.to(dtype=torch.long).cpu().numpy()
     targets_np = targets.to(dtype=torch.long).cpu().numpy()
     known_mask_np = is_known_class.to(dtype=torch.bool).cpu().numpy()
+
+    if max_samples is not None and max_samples < num_samples:
+        rng = np.random.default_rng(seed=random_state)
+        selected_indices = rng.choice(num_samples, size=max_samples, replace=False)
+        features_np = features_np[selected_indices]
+        pred_labels_np = pred_labels_np[selected_indices]
+        targets_np = targets_np[selected_indices]
+        known_mask_np = known_mask_np[selected_indices]
+
+    effective_num_samples = int(features_np.shape[0])
+    if perplexity >= float(effective_num_samples):
+        raise ValueError(
+            "perplexity must be < num_samples "
+            f"({effective_num_samples}) after t-SNE subsampling, got {perplexity}."
+        )
+
+    # Subsampling is only for representation visualization speed; quantitative
+    # evaluation metrics are computed from the full evaluation split upstream.
 
     tsne = TSNE(
         n_components=2,
