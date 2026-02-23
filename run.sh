@@ -42,6 +42,7 @@ uv run python main.py \
     --blur-sigma-max 1.0 \
     --normalize-mean 0.1307 \
     --normalize-std 0.3081 \
+    --pretrained-backbone-path ./artifacts/pretrain.pt \
     --checkpoint-path ./artifacts/model.pt \
     --metrics-path ./artifacts/metrics.json
     

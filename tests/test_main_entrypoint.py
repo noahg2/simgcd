@@ -54,7 +54,12 @@ class _FakeMnistGcdDataset:
 
 
 class MainEntrypointTests(unittest.TestCase):
-    def _make_args(self, checkpoint_path: str, metrics_path: str) -> argparse.Namespace:
+    def _make_args(
+        self,
+        checkpoint_path: str,
+        metrics_path: str,
+        pretrained_backbone_path: str | None = None,
+    ) -> argparse.Namespace:
         return argparse.Namespace(
             data_root="./ignored",
             known_classes=[0, 1],
@@ -99,6 +104,7 @@ class MainEntrypointTests(unittest.TestCase):
             blur_sigma_max=1.0,
             normalize_mean=0.1307,
             normalize_std=0.3081,
+            pretrained_backbone_path=pretrained_backbone_path,
             checkpoint_path=checkpoint_path,
             metrics_path=metrics_path,
         )
@@ -120,6 +126,51 @@ class MainEntrypointTests(unittest.TestCase):
             self.assertTrue(Path(metrics_path).exists())
             metrics_text = Path(metrics_path).read_text(encoding="utf-8")
             self.assertIn('"epoch_index": 0', metrics_text)
+
+    def test_run_from_args_smoke_with_pretrained_backbone(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            checkpoint_path = str(Path(tmp_dir) / "model.pt")
+            metrics_path = str(Path(tmp_dir) / "metrics.json")
+            pretrain_path = str(Path(tmp_dir) / "pretrain.pt")
+            pretrain_model = main.SimGcdMnistModel(
+                hidden_dim=16,
+                projection_dim=8,
+                num_prototypes=10,
+            )
+            torch.save(
+                {"backbone_state_dict": pretrain_model.backbone_f.state_dict()},
+                pretrain_path,
+            )
+
+            args = self._make_args(
+                checkpoint_path=checkpoint_path,
+                metrics_path=metrics_path,
+                pretrained_backbone_path=pretrain_path,
+            )
+
+            with patch.object(main, "MnistGcdDataset", _FakeMnistGcdDataset):
+                exit_code = main.run_from_args(args)
+
+            self.assertEqual(exit_code, 0)
+            self.assertTrue(Path(checkpoint_path).exists())
+            self.assertTrue(Path(metrics_path).exists())
+
+    def test_run_from_args_raises_when_pretrained_backbone_key_missing(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            checkpoint_path = str(Path(tmp_dir) / "model.pt")
+            metrics_path = str(Path(tmp_dir) / "metrics.json")
+            invalid_pretrain_path = str(Path(tmp_dir) / "invalid_pretrain.pt")
+            torch.save({"unexpected_key": {}}, invalid_pretrain_path)
+
+            args = self._make_args(
+                checkpoint_path=checkpoint_path,
+                metrics_path=metrics_path,
+                pretrained_backbone_path=invalid_pretrain_path,
+            )
+
+            with patch.object(main, "MnistGcdDataset", _FakeMnistGcdDataset):
+                with self.assertRaises(TypeError):
+                    _ = main.run_from_args(args)
 
 
 if __name__ == "__main__":

@@ -1,12 +1,15 @@
-"""Debug classification-head argmax distributions for a fresh SimGCD model.
+"""Debug classification-head argmax distributions for a SimGCD model.
 
-This script initializes a new model and reports how often each prototype index
-is the most likely predicted label on MNIST training samples.
+This script initializes a model (optionally loading a checkpoint) and reports
+how often each prototype index is the most likely predicted label on MNIST
+training samples.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping as MappingCollection
+from pathlib import Path
 import random
 from dataclasses import dataclass
 from typing import Iterable, Mapping
@@ -155,6 +158,69 @@ def _build_loader(
     )
 
 
+def _maybe_load_pretrained_model(
+    pretrained_model_path: str | None,
+    model: SimGcdMnistModel,
+    device: str,
+) -> None:
+    if pretrained_model_path is None:
+        return
+
+    path = Path(pretrained_model_path)
+    if not path.exists():
+        raise FileNotFoundError(f"pretrained_model_path does not exist: {pretrained_model_path}")
+
+    loaded = torch.load(path, map_location=device)
+
+    if not isinstance(loaded, MappingCollection):
+        raise TypeError(
+            "pretrained_model_path must contain a mapping checkpoint payload."
+        )
+
+    loaded_any = dict(loaded)
+    if "backbone_state_dict" in loaded_any:
+        backbone_state = loaded_any["backbone_state_dict"]
+        if not isinstance(backbone_state, MappingCollection):
+            raise TypeError(
+                "Checkpoint field 'backbone_state_dict' must be a mapping."
+            )
+        model.backbone_f.load_state_dict(backbone_state, strict=True)
+        if "projector_state_dict" in loaded_any:
+            projector_state = loaded_any["projector_state_dict"]
+            if not isinstance(projector_state, MappingCollection):
+                raise TypeError(
+                    "Checkpoint field 'projector_state_dict' must be a mapping."
+                )
+            model.projector_g.load_state_dict(projector_state, strict=True)
+        print(
+            "[debug-initial-predictions] loaded pretrain checkpoint",
+            {
+                "path": pretrained_model_path,
+                "loaded_backbone": True,
+                "loaded_projector": "projector_state_dict" in loaded_any,
+            },
+        )
+        return
+
+    if "state_dict" in loaded_any:
+        state_dict = loaded_any["state_dict"]
+        if not isinstance(state_dict, MappingCollection):
+            raise TypeError("Checkpoint field 'state_dict' must be a mapping.")
+        model.load_state_dict(state_dict, strict=True)
+        print(
+            "[debug-initial-predictions] loaded model state_dict checkpoint",
+            {"path": pretrained_model_path},
+        )
+        return
+
+    # Fallback: treat payload itself as a model state_dict mapping.
+    model.load_state_dict(loaded_any, strict=True)
+    print(
+        "[debug-initial-predictions] loaded raw model state_dict",
+        {"path": pretrained_model_path},
+    )
+
+
 def collect_argmax_distribution(
     *,
     model: SimGcdMnistModel,
@@ -263,7 +329,7 @@ def _print_report(report: PredictionDistributionReport) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Run MNIST samples through a newly initialized SimGCD model and "
+            "Run MNIST samples through a SimGCD model (optionally pretrained) and "
             "print argmax-label distributions from the classification head."
         )
     )
@@ -283,6 +349,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hidden-dim", type=int, required=True)
     parser.add_argument("--projection-dim", type=int, required=True)
     parser.add_argument("--num-prototypes", type=int, required=True)
+    parser.add_argument("--pretrained-model-path", type=str, required=False)
 
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--device", type=str, required=True)
@@ -310,6 +377,11 @@ def run_from_args(args: argparse.Namespace) -> int:
         hidden_dim=args.hidden_dim,
         projection_dim=args.projection_dim,
         num_prototypes=args.num_prototypes,
+    )
+    _maybe_load_pretrained_model(
+        pretrained_model_path=args.pretrained_model_path,
+        model=model,
+        device=args.device,
     )
 
     deterministic_pair_transform = v2.Compose(

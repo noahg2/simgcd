@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 import random
+from collections.abc import Mapping
 
 import torch
 from torch.utils.data import DataLoader
@@ -165,6 +166,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--normalize-std", type=float, required=True)
 
     # Optional output artifacts
+    parser.add_argument("--pretrained-backbone-path", type=str, required=False)
     parser.add_argument("--checkpoint-path", type=str, required=False)
     parser.add_argument("--metrics-path", type=str, required=False)
     return parser
@@ -250,6 +252,38 @@ def _maybe_write_outputs(
         target.write_text(json.dumps(serialized, indent=2), encoding="utf-8")
 
 
+def _maybe_load_pretrained_backbone(
+    pretrained_backbone_path: str | None,
+    model: SimGcdMnistModel,
+    device: str,
+) -> None:
+    if pretrained_backbone_path is None:
+        return
+    path = Path(pretrained_backbone_path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"pretrained_backbone_path does not exist: {pretrained_backbone_path}"
+        )
+    loaded = torch.load(path, map_location=device)
+    if not isinstance(loaded, Mapping):
+        raise TypeError(
+            "pretrained_backbone_path must point to a checkpoint mapping with "
+            "'backbone_state_dict'."
+        )
+    backbone_state_dict = loaded.get("backbone_state_dict")
+    if not isinstance(backbone_state_dict, Mapping):
+        raise TypeError(
+            "pretrained_backbone_path checkpoint must include 'backbone_state_dict' "
+            "as a mapping."
+        )
+    model.backbone_f.load_state_dict(state_dict=backbone_state_dict, strict=True)
+    print(
+        "[main] loaded pretrained backbone",
+        {"path": pretrained_backbone_path},
+        flush=True,
+    )
+
+
 def run_from_args(args: argparse.Namespace) -> int:
     experiment, augmentation = _build_configs(args)
     _set_global_seed(experiment.runtime.seed)
@@ -292,6 +326,11 @@ def run_from_args(args: argparse.Namespace) -> int:
         hidden_dim=experiment.model.hidden_dim,
         projection_dim=experiment.model.projection_dim,
         num_prototypes=experiment.model.num_prototypes,
+    )
+    _maybe_load_pretrained_backbone(
+        pretrained_backbone_path=args.pretrained_backbone_path,
+        model=model,
+        device=experiment.runtime.device,
     )
     optimizer = build_optimizer(model=model, optimizer_config=experiment.optimizer)
     history = fit(

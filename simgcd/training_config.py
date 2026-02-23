@@ -161,6 +161,108 @@ class SimGcdExperimentConfig:
     runtime: SimGcdRuntimeConfig
 
 
+@dataclass(frozen=True)
+class SimGcdPretrainDataConfig:
+    """Dataset/data-loader configuration for InfoNCE pretraining."""
+
+    root: str
+    known_classes: list[int]
+    labeled_fraction: LabelFractionSpec
+    seed: int
+    train: bool
+    download: bool
+    batch_size: int
+    num_workers: int
+    pin_memory: bool
+    shuffle: bool
+
+    def __post_init__(self) -> None:
+        if self.root.strip() == "":
+            raise ValueError("root must not be empty.")
+        if len(self.known_classes) == 0:
+            raise ValueError("known_classes must not be empty.")
+        if self.batch_size <= 1:
+            raise ValueError(
+                "batch_size must be > 1 because two-view InfoNCE needs cross-sample negatives."
+            )
+        if self.num_workers < 0:
+            raise ValueError("num_workers must be >= 0.")
+
+
+@dataclass(frozen=True)
+class SimGcdPretrainModelConfig:
+    """Model dimensions for InfoNCE pretraining."""
+
+    hidden_dim: int
+    projection_dim: int
+    num_prototypes: int
+
+    def __post_init__(self) -> None:
+        if self.hidden_dim <= 0:
+            raise ValueError("hidden_dim must be positive.")
+        if self.projection_dim <= 0:
+            raise ValueError("projection_dim must be positive.")
+        if self.num_prototypes < 2:
+            raise ValueError("num_prototypes must be >= 2.")
+
+
+@dataclass(frozen=True)
+class SimGcdPretrainLossConfig:
+    """InfoNCE temperature for section 4.1 representation pretraining."""
+
+    temperature_u: float
+
+    def __post_init__(self) -> None:
+        if self.temperature_u <= 0.0:
+            raise ValueError("temperature_u must be positive.")
+
+
+@dataclass(frozen=True)
+class SimGcdPretrainOptimizerConfig:
+    """Optimizer configuration for InfoNCE pretraining."""
+
+    optimizer_name: str
+    learning_rate: float
+    weight_decay: float
+    momentum: float
+
+    def __post_init__(self) -> None:
+        if self.optimizer_name.strip() == "":
+            raise ValueError("optimizer_name must not be empty.")
+        if self.learning_rate <= 0.0:
+            raise ValueError("learning_rate must be positive.")
+        if self.weight_decay < 0.0:
+            raise ValueError("weight_decay must be non-negative.")
+        if self.momentum < 0.0:
+            raise ValueError("momentum must be non-negative.")
+
+
+@dataclass(frozen=True)
+class SimGcdPretrainRuntimeConfig:
+    """Run-level controls for InfoNCE pretraining."""
+
+    seed: int
+    num_epochs: int
+    device: str
+
+    def __post_init__(self) -> None:
+        if self.num_epochs <= 0:
+            raise ValueError("num_epochs must be positive.")
+        if self.device.strip() == "":
+            raise ValueError("device must not be empty.")
+
+
+@dataclass(frozen=True)
+class SimGcdPretrainExperimentConfig:
+    """Top-level pretraining experiment contract."""
+
+    data: SimGcdPretrainDataConfig
+    model: SimGcdPretrainModelConfig
+    loss: SimGcdPretrainLossConfig
+    optimizer: SimGcdPretrainOptimizerConfig
+    runtime: SimGcdPretrainRuntimeConfig
+
+
 if __name__ == "__main__":
     demo = SimGcdExperimentConfig(
         data=SimGcdDataConfig(

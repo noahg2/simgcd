@@ -8,6 +8,12 @@ from simgcd.training_config import (
     SimGcdOptimizerConfig,
     SimGcdRuntimeConfig,
     SimGcdScheduleConfig,
+    SimGcdPretrainDataConfig,
+    SimGcdPretrainExperimentConfig,
+    SimGcdPretrainLossConfig,
+    SimGcdPretrainModelConfig,
+    SimGcdPretrainOptimizerConfig,
+    SimGcdPretrainRuntimeConfig,
 )
 
 
@@ -98,6 +104,43 @@ class TrainingConfigTests(unittest.TestCase):
                 teacher_temperature_warmup_epochs=30,
                 lr_schedule_mode="cosine",
             )
+
+    def test_pretrain_experiment_config_construction(self):
+        config = SimGcdPretrainExperimentConfig(
+            data=SimGcdPretrainDataConfig(
+                root="./data",
+                known_classes=[0, 1, 2, 3, 4],
+                labeled_fraction=0.5,
+                seed=7,
+                train=True,
+                download=False,
+                batch_size=128,
+                num_workers=4,
+                pin_memory=True,
+                shuffle=True,
+            ),
+            model=SimGcdPretrainModelConfig(
+                hidden_dim=128,
+                projection_dim=64,
+                num_prototypes=10,
+            ),
+            loss=SimGcdPretrainLossConfig(temperature_u=0.07),
+            optimizer=SimGcdPretrainOptimizerConfig(
+                optimizer_name="adamw",
+                learning_rate=1e-3,
+                weight_decay=1e-4,
+                momentum=0.0,
+            ),
+            runtime=SimGcdPretrainRuntimeConfig(seed=7, num_epochs=50, device="cpu"),
+        )
+        self.assertEqual(config.data.batch_size, 128)
+        self.assertEqual(config.model.num_prototypes, 10)
+        self.assertEqual(config.loss.temperature_u, 0.07)
+        self.assertEqual(config.runtime.num_epochs, 50)
+
+    def test_invalid_pretrain_loss_config_raises(self):
+        with self.assertRaises(ValueError):
+            _ = SimGcdPretrainLossConfig(temperature_u=0.0)
 
 
 if __name__ == "__main__":
