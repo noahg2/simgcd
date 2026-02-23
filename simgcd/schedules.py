@@ -38,13 +38,19 @@ def resolve_teacher_temperature(
 
     In Sec. 4.2 and Sec. 5.1, τ_t controls target sharpness for the detached
     teacher distribution used in Eq. (4)'s unsupervised classification term.
+
+    Modes:
+    - ``linear_warmup``: matches the reference implementation's
+      ``np.linspace(start, end, warmup_epochs)`` schedule.
+    - ``cosine_warmup``: optional alternative retained for ablation studies.
     """
     _validate_epoch_inputs(epoch_index=epoch_index, num_epochs=num_epochs)
 
     mode = schedule_config.teacher_temperature_mode.strip().lower()
-    if mode != "cosine_warmup":
+    if mode not in {"linear_warmup", "cosine_warmup"}:
         raise ValueError(
-            "Unsupported teacher_temperature_mode, expected 'cosine_warmup', "
+            "Unsupported teacher_temperature_mode, expected one of "
+            "{'linear_warmup', 'cosine_warmup'}, "
             f"got {schedule_config.teacher_temperature_mode!r}."
         )
 
@@ -57,6 +63,9 @@ def resolve_teacher_temperature(
         return end
 
     progress = float(epoch_index) / float(warmup_epochs - 1)
+    if mode == "linear_warmup":
+        return start + (end - start) * progress
+
     return _cosine_interpolate(start=start, end=end, progress=progress)
 
 
@@ -88,7 +97,7 @@ def resolve_learning_rate(
 
 if __name__ == "__main__":
     config = SimGcdScheduleConfig(
-        teacher_temperature_mode="cosine_warmup",
+        teacher_temperature_mode="linear_warmup",
         teacher_temperature_start=0.07,
         teacher_temperature_end=0.04,
         teacher_temperature_warmup_epochs=5,

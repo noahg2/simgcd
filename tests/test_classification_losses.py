@@ -145,7 +145,8 @@ class ClassificationLossesTests(unittest.TestCase):
         distill = 0.5 * (ce_b_to_a + ce_a_to_b)
         p_bar = 0.5 * (p_a.mean(dim=0) + p_b.mean(dim=0))
         entropy = -(p_bar * torch.log(p_bar.clamp_min(1e-12))).sum()
-        expected = distill - entropy_weight * entropy
+        me_max = -entropy + torch.log(torch.tensor(float(prototypes.shape[0])))
+        expected = distill + entropy_weight * me_max
 
         actual = unsupervised_classification_loss(
             hidden_features_view_a=hidden_a,
@@ -189,7 +190,8 @@ class ClassificationLossesTests(unittest.TestCase):
         distill = 0.5 * (ce_b_to_a + ce_a_to_b)
         p_bar = 0.5 * (p_a.mean(dim=0) + p_b.mean(dim=0))
         entropy = -(p_bar * torch.log(p_bar.clamp_min(1e-12))).sum()
-        detached_reference = distill - 0.15 * entropy
+        me_max = -entropy + torch.log(torch.tensor(float(prototypes.shape[0])))
+        detached_reference = distill + 0.15 * me_max
         grads_from_detached_reference = torch.autograd.grad(
             detached_reference,
             (hidden_a, hidden_b, prototypes),
@@ -201,6 +203,46 @@ class ClassificationLossesTests(unittest.TestCase):
             torch.testing.assert_close(
                 grad_from_api, grad_from_reference, rtol=1e-6, atol=1e-6
             )
+
+    def test_unsupervised_matches_reference_distill_plus_memax(self):
+        from ref.model import DistillLoss
+
+        torch.manual_seed(11)
+        hidden_a = torch.randn(5, 4)
+        hidden_b = torch.randn(5, 4)
+        prototypes = torch.randn(6, 4)
+        temperature_s = 0.1
+        temperature_t = 0.07
+        entropy_weight = 2.0
+
+        logits_a = _prototype_cosine_logits(hidden_a, prototypes)
+        logits_b = _prototype_cosine_logits(hidden_b, prototypes)
+        student_out = torch.cat([logits_a, logits_b], dim=0)
+
+        reference_distill = DistillLoss(
+            warmup_teacher_temp_epochs=1,
+            nepochs=1,
+            ncrops=2,
+            warmup_teacher_temp=temperature_t,
+            teacher_temp=temperature_t,
+            student_temp=temperature_s,
+        )
+        cluster_loss = reference_distill(student_out, student_out.detach(), epoch=0)
+        avg_probs = (student_out / temperature_s).softmax(dim=1).mean(dim=0)
+        me_max = -torch.sum(torch.log(avg_probs ** (-avg_probs))) + torch.log(
+            torch.tensor(float(prototypes.shape[0]))
+        )
+        expected = cluster_loss + entropy_weight * me_max
+
+        actual = unsupervised_classification_loss(
+            hidden_features_view_a=hidden_a,
+            hidden_features_view_b=hidden_b,
+            prototypes=prototypes,
+            temperature_s=temperature_s,
+            temperature_t=temperature_t,
+            entropy_weight=entropy_weight,
+        )
+        torch.testing.assert_close(actual, expected, rtol=1e-6, atol=1e-6)
 
     def test_supervised_invalid_inputs_raise(self):
         hidden_a = torch.randn(3, 4)

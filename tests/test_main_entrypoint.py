@@ -79,7 +79,7 @@ class MainEntrypointTests(unittest.TestCase):
             learning_rate=0.01,
             weight_decay=0.0,
             momentum=0.0,
-            teacher_temperature_mode="cosine_warmup",
+            teacher_temperature_mode="linear_warmup",
             teacher_temperature_start=0.07,
             teacher_temperature_end=0.04,
             teacher_temperature_warmup_epochs=30,

@@ -265,14 +265,14 @@ if __name__ == "__main__":
     )
     loss_cfg_demo = SimGcdLossConfig(
         lambda_balance=0.35,
-        temperature_u=0.07,
-        temperature_c=1.0,
+        temperature_u=1.0,
+        temperature_c=0.07,
         temperature_s=0.1,
         temperature_t=0.07,
         entropy_weight=0.1,
     )
     schedule_cfg_demo = SimGcdScheduleConfig(
-        teacher_temperature_mode="cosine_warmup",
+        teacher_temperature_mode="linear_warmup",
         teacher_temperature_start=0.07,
         teacher_temperature_end=0.04,
         teacher_temperature_warmup_epochs=2,

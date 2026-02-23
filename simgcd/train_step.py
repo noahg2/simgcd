@@ -61,7 +61,7 @@ def _validate_views(view_a: Tensor, view_b: Tensor) -> None:
         )
     if view_a.shape[0] <= 1:
         raise ValueError(
-            "batch size must be > 1 because Eq. (1) denominator requires negatives with n != i."
+            "batch size must be > 1 because two-view InfoNCE needs cross-sample negatives."
         )
 
 
@@ -207,8 +207,8 @@ if __name__ == "__main__":
     }
     config = SimGcdLossConfig(
         lambda_balance=0.35,
-        temperature_u=0.07,
-        temperature_c=1.0,
+        temperature_u=1.0,
+        temperature_c=0.07,
         temperature_s=0.1,
         temperature_t=0.07,
         entropy_weight=0.1,

@@ -48,7 +48,7 @@ class TrainerTests(unittest.TestCase):
 
     def _make_schedule_config(self) -> SimGcdScheduleConfig:
         return SimGcdScheduleConfig(
-            teacher_temperature_mode="cosine_warmup",
+            teacher_temperature_mode="linear_warmup",
             teacher_temperature_start=0.07,
             teacher_temperature_end=0.04,
             teacher_temperature_warmup_epochs=2,

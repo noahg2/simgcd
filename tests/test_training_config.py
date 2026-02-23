@@ -41,7 +41,7 @@ class TrainingConfigTests(unittest.TestCase):
                 momentum=0.9,
             ),
             schedule=SimGcdScheduleConfig(
-                teacher_temperature_mode="cosine_warmup",
+                teacher_temperature_mode="linear_warmup",
                 teacher_temperature_start=0.07,
                 teacher_temperature_end=0.04,
                 teacher_temperature_warmup_epochs=30,
@@ -76,7 +76,7 @@ class TrainingConfigTests(unittest.TestCase):
     def test_invalid_schedule_config_raises(self):
         with self.assertRaises(ValueError):
             _ = SimGcdScheduleConfig(
-                teacher_temperature_mode="linear",
+                teacher_temperature_mode="quadratic_warmup",
                 teacher_temperature_start=0.07,
                 teacher_temperature_end=0.04,
                 teacher_temperature_warmup_epochs=30,
@@ -84,7 +84,7 @@ class TrainingConfigTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             _ = SimGcdScheduleConfig(
-                teacher_temperature_mode="cosine_warmup",
+                teacher_temperature_mode="linear_warmup",
                 teacher_temperature_start=0.07,
                 teacher_temperature_end=0.04,
                 teacher_temperature_warmup_epochs=0,
@@ -92,7 +92,7 @@ class TrainingConfigTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             _ = SimGcdScheduleConfig(
-                teacher_temperature_mode="cosine_warmup",
+                teacher_temperature_mode="linear_warmup",
                 teacher_temperature_start=0.07,
                 teacher_temperature_end=0.04,
                 teacher_temperature_warmup_epochs=30,

@@ -183,8 +183,14 @@ def unsupervised_classification_loss(
 
     L^u_cls combines:
     - symmetric cross-view self-distillation CE between teacher q' and student p
-    - mean-entropy-maximization regularizer: -epsilon * H(p_bar)
-    where p_bar is the average student prediction across both views.
+    - me-max regularizer on the batch-mean class distribution.
+
+    This implementation is aligned with the reference training code
+    (`ref/train.py` + `ref/model.py::DistillLoss`) for the two-view case:
+    - teacher targets are detached sharpened softmaxes with temperature tau_t
+    - student predictions use temperature tau_s
+    - me-max term is `-H(p_bar) + log(K)` weighted by `entropy_weight`
+      where K is the number of prototypes/classes.
     """
     _validate_feature_pair(
         hidden_features_view_a,
@@ -232,11 +238,18 @@ def unsupervised_classification_loss(
     ce_teacher_a_to_student_b = -(probs_teacher_a * log_probs_student_b).sum(dim=1).mean()
     distillation_loss = 0.5 * (ce_teacher_b_to_student_a + ce_teacher_a_to_student_b)
 
-    mean_prediction = 0.5 * (
-        probs_student_a.mean(dim=0) + probs_student_b.mean(dim=0)
-    )
+    # Reference parity: me-max is written in ref as:
+    #   -sum(log(p_bar ** (-p_bar))) + log(K)
+    # which is algebraically equivalent to:
+    #   -H(p_bar) + log(K)
+    # We use the entropy form directly for clarity and numerical stability.
+    mean_prediction = 0.5 * (probs_student_a.mean(dim=0) + probs_student_b.mean(dim=0))
     entropy = -(mean_prediction * torch.log(mean_prediction.clamp_min(1e-12))).sum()
-    return distillation_loss - entropy_weight * entropy
+    num_classes = int(prototypes.shape[0])
+    me_max_loss = -entropy + torch.log(
+        torch.tensor(float(num_classes), device=entropy.device, dtype=entropy.dtype)
+    )
+    return distillation_loss + entropy_weight * me_max_loss
 
 
 if __name__ == "__main__":

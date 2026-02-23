@@ -32,7 +32,7 @@ class SimGcdDataConfig:
             raise ValueError("known_classes must not be empty.")
         if self.batch_size <= 1:
             raise ValueError(
-                "batch_size must be > 1 because Eq. (1) uses negatives with n != i."
+                "batch_size must be > 1 because two-view InfoNCE needs cross-sample negatives."
             )
         if self.num_workers < 0:
             raise ValueError("num_workers must be >= 0.")
@@ -113,9 +113,10 @@ class SimGcdScheduleConfig:
 
     def __post_init__(self) -> None:
         teacher_mode = self.teacher_temperature_mode.strip().lower()
-        if teacher_mode != "cosine_warmup":
+        if teacher_mode not in {"linear_warmup", "cosine_warmup"}:
             raise ValueError(
-                "teacher_temperature_mode must be 'cosine_warmup', "
+                "teacher_temperature_mode must be one of "
+                "{'linear_warmup', 'cosine_warmup'}, "
                 f"got {self.teacher_temperature_mode!r}."
             )
         if self.teacher_temperature_start <= 0.0:
@@ -176,8 +177,8 @@ if __name__ == "__main__":
         model=SimGcdModelConfig(hidden_dim=128, projection_dim=64, num_prototypes=10),
         loss=SimGcdLossConfig(
             lambda_balance=0.35,
-            temperature_u=0.07,
-            temperature_c=1.0,
+            temperature_u=1.0,
+            temperature_c=0.07,
             temperature_s=0.1,
             temperature_t=0.07,
             entropy_weight=0.1,
@@ -189,7 +190,7 @@ if __name__ == "__main__":
             momentum=0.9,
         ),
         schedule=SimGcdScheduleConfig(
-            teacher_temperature_mode="cosine_warmup",
+            teacher_temperature_mode="linear_warmup",
             teacher_temperature_start=0.07,
             teacher_temperature_end=0.04,
             teacher_temperature_warmup_epochs=30,

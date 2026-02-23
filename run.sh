@@ -13,8 +13,8 @@ uv run python main.py \
     --projection-dim 64 \
     --num-prototypes 10 \
     --lambda-balance 0.35 \
-    --temperature-u 0.07 \
-    --temperature-c 1.0 \
+    --temperature-u 1.0 \
+    --temperature-c 0.07 \
     --temperature-s 0.1 \
     --temperature-t 0.07 \
     --entropy-weight 0.1 \
@@ -22,7 +22,7 @@ uv run python main.py \
     --learning-rate 0.1 \
     --weight-decay 0.0001 \
     --momentum 0.9 \
-    --teacher-temperature-mode cosine_warmup \
+    --teacher-temperature-mode linear_warmup \
     --teacher-temperature-start 0.07 \
     --teacher-temperature-end 0.04 \
     --teacher-temperature-warmup-epochs 30 \
