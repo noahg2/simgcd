@@ -4,10 +4,55 @@ import tempfile
 
 import torch
 
-from simgcd.evaluation import compute_evaluation_report, save_tsne_projection_figure
+from simgcd.evaluation import (
+    collect_eval_outputs,
+    compute_evaluation_report,
+    save_tsne_projection_figure,
+)
+from simgcd.mnist_embedding_cnn import SimGcdMnistModel
 
 
 class EvaluationMetricsTests(unittest.TestCase):
+    def test_collect_eval_outputs_progress_on_off_match(self):
+        torch.manual_seed(0)
+        model = SimGcdMnistModel(hidden_dim=16, projection_dim=8, num_prototypes=5)
+        batches: list[dict[str, torch.Tensor]] = [
+            {
+                "view_a": torch.randn(3, 1, 28, 28),
+                "target": torch.tensor([0, 1, 2], dtype=torch.long),
+                "is_known_class": torch.tensor([True, True, False], dtype=torch.bool),
+            },
+            {
+                "view_a": torch.randn(2, 1, 28, 28),
+                "target": torch.tensor([3, 4], dtype=torch.long),
+                "is_known_class": torch.tensor([False, False], dtype=torch.bool),
+            },
+        ]
+
+        outputs_without_bar = collect_eval_outputs(
+            model=model,
+            loader=batches,
+            device="cpu",
+            show_progress=False,
+        )
+        outputs_with_bar = collect_eval_outputs(
+            model=model,
+            loader=batches,
+            device="cpu",
+            show_progress=True,
+        )
+
+        self.assertTrue(torch.equal(outputs_without_bar.targets, outputs_with_bar.targets))
+        self.assertTrue(
+            torch.equal(outputs_without_bar.pred_labels, outputs_with_bar.pred_labels)
+        )
+        self.assertTrue(
+            torch.equal(outputs_without_bar.is_known_class, outputs_with_bar.is_known_class)
+        )
+        self.assertTrue(
+            torch.equal(outputs_without_bar.hidden_features, outputs_with_bar.hidden_features)
+        )
+
     def test_acc_hungarian_perfect_under_permutation(self):
         targets = torch.tensor([0, 0, 1, 1, 2, 2], dtype=torch.long)
         pred_labels = torch.tensor([2, 2, 0, 0, 1, 1], dtype=torch.long)
@@ -96,6 +141,7 @@ class EvaluationMetricsTests(unittest.TestCase):
             output = Path(tmp_dir) / "tsne.png"
             save_tsne_projection_figure(
                 hidden_features=hidden_features,
+                pred_labels=targets,
                 targets=targets,
                 is_known_class=is_known,
                 known_classes=[0, 1],
@@ -116,6 +162,7 @@ class EvaluationMetricsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "perplexity must be < num_samples"):
             save_tsne_projection_figure(
                 hidden_features=hidden_features,
+                pred_labels=targets,
                 targets=targets,
                 is_known_class=is_known,
                 known_classes=[0, 1],

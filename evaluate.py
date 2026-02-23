@@ -125,6 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tsne-learning-rate", type=float, required=True)
     parser.add_argument("--tsne-max-iter", type=int, required=True)
     parser.add_argument("--tsne-random-state", type=int, required=True)
+    parser.add_argument("--show-progress", type=_parse_bool, required=False, default=True)
     return parser
 
 
@@ -170,11 +171,23 @@ def _write_metrics(path_text: str | None, payload: dict[str, object]) -> None:
 
 def run_from_args(args: argparse.Namespace) -> int:
     _set_global_seed(args.seed)
+    print(
+        "[evaluate] start",
+        {
+            "device": args.device,
+            "batch_size": args.batch_size,
+            "train_split": args.train_split,
+            "checkpoint_path": args.checkpoint_path,
+            "show_progress": args.show_progress,
+        },
+        flush=True,
+    )
 
     base_transform = v2.Compose([v2.ToImage(), v2.ToDtype(dtype=torch.float32, scale=True)])
     pair_transform = v2.Compose(
         [v2.Normalize(mean=[args.normalize_mean], std=[args.normalize_std])]
     )
+    print("[evaluate] building dataset", flush=True)
     dataset = MnistGcdDataset(
         root=args.data_root,
         known_classes=args.known_classes,
@@ -192,7 +205,17 @@ def run_from_args(args: argparse.Namespace) -> int:
         num_workers=args.num_workers,
         pin_memory=args.pin_memory,
     )
+    print(
+        "[evaluate] dataloader ready",
+        {
+            "num_samples": len(dataset),
+            "num_batches": len(loader),
+            "num_workers": args.num_workers,
+        },
+        flush=True,
+    )
 
+    print("[evaluate] loading checkpoint", flush=True)
     model = _load_checkpoint_model(
         checkpoint_path=args.checkpoint_path,
         hidden_dim=args.hidden_dim,
@@ -200,15 +223,24 @@ def run_from_args(args: argparse.Namespace) -> int:
         num_prototypes=args.num_prototypes,
         device=args.device,
     )
-    outputs = collect_eval_outputs(model=model, loader=loader, device=args.device)
+    print("[evaluate] collecting model outputs", flush=True)
+    outputs = collect_eval_outputs(
+        model=model,
+        loader=loader,
+        device=args.device,
+        show_progress=args.show_progress,
+    )
+    print("[evaluate] computing metrics", flush=True)
     report = compute_evaluation_report(
         targets=outputs.targets,
         pred_labels=outputs.pred_labels,
         is_known_class=outputs.is_known_class,
         known_classes=args.known_classes,
     )
+    print("[evaluate] generating t-SNE plots", flush=True)
     save_tsne_projection_figure(
         hidden_features=outputs.hidden_features,
+        pred_labels=outputs.pred_labels,
         targets=outputs.targets,
         is_known_class=outputs.is_known_class,
         known_classes=args.known_classes,
@@ -252,9 +284,17 @@ def run_from_args(args: argparse.Namespace) -> int:
             "ari": report.new_metrics.ari,
         },
     )
-    print("t-SNE plot:", {"path": args.tsne_plot_path})
+    print(
+        "t-SNE plots:",
+        {
+            "path": args.tsne_plot_path,
+            "contents": ["learned-label coloring", "true-label coloring"],
+        },
+    )
 
+    print("[evaluate] writing metrics payload", {"path": args.eval_metrics_path}, flush=True)
     _write_metrics(path_text=args.eval_metrics_path, payload=evaluation_report_to_dict(report))
+    print("[evaluate] done", flush=True)
     return 0
 
 

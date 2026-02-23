@@ -74,6 +74,7 @@ class EvaluateEntrypointTests(unittest.TestCase):
             tsne_learning_rate=50.0,
             tsne_max_iter=500,
             tsne_random_state=13,
+            show_progress=True,
         )
 
     def test_run_from_args_smoke(self):

@@ -18,6 +18,7 @@ import torch
 from torch import Tensor
 from sklearn.manifold import TSNE
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
+from tqdm.auto import tqdm
 
 from simgcd.mnist_embedding_cnn import SimGcdMnistModel
 
@@ -85,6 +86,7 @@ def collect_eval_outputs(
     model: SimGcdMnistModel,
     loader: Iterable[Mapping[str, Tensor | int | bool]],
     device: str,
+    show_progress: bool,
 ) -> EvalBatchOutputs:
     """Collect predictions and metadata for full-dataset evaluation."""
     model.to(device)
@@ -95,8 +97,18 @@ def collect_eval_outputs(
     known_parts: list[Tensor] = []
     hidden_parts: list[Tensor] = []
 
+    loader_total: int | None = None
+    try:
+        loader_total = len(loader)  # type: ignore[arg-type]
+    except TypeError:
+        loader_total = None
+
+    iterator = loader
+    if show_progress:
+        iterator = tqdm(loader, desc="eval batches", unit="batch", total=loader_total, leave=False)
+
     with torch.no_grad():
-        for batch in loader:
+        for batch in iterator:
             view_a = _require_tensor(batch, "view_a").to(device=device)
             target = _require_tensor(batch, "target").to(dtype=torch.long)
             is_known_class = _require_tensor(batch, "is_known_class").to(dtype=torch.bool)
@@ -288,9 +300,15 @@ def evaluate_model(
     loader: Iterable[Mapping[str, Tensor | int | bool]],
     device: str,
     known_classes: list[int],
+    show_progress: bool = False,
 ) -> EvaluationReport:
     """Run full evaluation from dataloader to split-wise report."""
-    outputs = collect_eval_outputs(model=model, loader=loader, device=device)
+    outputs = collect_eval_outputs(
+        model=model,
+        loader=loader,
+        device=device,
+        show_progress=show_progress,
+    )
     return compute_evaluation_report(
         targets=outputs.targets,
         pred_labels=outputs.pred_labels,
@@ -301,6 +319,7 @@ def evaluate_model(
 
 def save_tsne_projection_figure(
     hidden_features: Tensor,
+    pred_labels: Tensor,
     targets: Tensor,
     is_known_class: Tensor,
     known_classes: list[int],
@@ -310,11 +329,12 @@ def save_tsne_projection_figure(
     max_iter: int,
     random_state: int,
 ) -> None:
-    """Save a t-SNE visualization of backbone features.
+    """Save t-SNE visualizations of backbone features.
 
     Following the paper's representation-visualization style (Fig. 14), we use
-    a 2D t-SNE projection of backbone features h=f(x). Points are colored by
-    ground-truth class and use marker shape to indicate old/new membership.
+    a 2D t-SNE projection of backbone features h=f(x). The output figure includes
+    two plots: one colored by learned model labels (prototype argmax) and one
+    colored by ground-truth class. Marker shape indicates old/new membership.
     """
     if hidden_features.ndim != 2:
         raise ValueError(
@@ -326,16 +346,21 @@ def save_tsne_projection_figure(
         raise ValueError("hidden_features must contain at least one sample.")
     if targets.ndim != 1:
         raise ValueError(f"targets must have shape [N], got {tuple(targets.shape)}.")
+    if pred_labels.ndim != 1:
+        raise ValueError(
+            f"pred_labels must have shape [N], got {tuple(pred_labels.shape)}."
+        )
     if is_known_class.ndim != 1:
         raise ValueError(
             "is_known_class must have shape [N], "
             f"got {tuple(is_known_class.shape)}."
         )
     if not (
-        targets.shape[0] == is_known_class.shape[0] == num_samples
+        targets.shape[0] == pred_labels.shape[0] == is_known_class.shape[0] == num_samples
     ):
         raise ValueError(
-            "hidden_features, targets, and is_known_class must have the same sample count."
+            "hidden_features, pred_labels, targets, and is_known_class must have the same "
+            "sample count."
         )
     if perplexity <= 0.0:
         raise ValueError(f"perplexity must be positive, got {perplexity}.")
@@ -351,6 +376,7 @@ def save_tsne_projection_figure(
         raise ValueError("known_classes must not be empty.")
 
     features_np = hidden_features.to(dtype=torch.float32).cpu().numpy()
+    pred_labels_np = pred_labels.to(dtype=torch.long).cpu().numpy()
     targets_np = targets.to(dtype=torch.long).cpu().numpy()
     known_mask_np = is_known_class.to(dtype=torch.bool).cpu().numpy()
 
@@ -367,49 +393,57 @@ def save_tsne_projection_figure(
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    unique_classes = sorted(np.unique(targets_np).tolist())
-    color_map = plt.colormaps["tab10"]
-    class_to_color = {
-        class_id: color_map(index % 10) for index, class_id in enumerate(unique_classes)
-    }
+    figure, axes = plt.subplots(nrows=1, ncols=2, figsize=(16.0, 7.0))
+    label_views = [
+        ("Learned labels (prototype argmax)", pred_labels_np),
+        ("True labels", targets_np),
+    ]
+    for axis, (subplot_title, labels_np) in zip(axes, label_views, strict=True):
+        unique_labels = sorted(np.unique(labels_np).tolist())
+        color_map = plt.colormaps["tab10"]
+        label_to_color = {
+            int(label_id): color_map(index % 10)
+            for index, label_id in enumerate(unique_labels)
+        }
 
-    figure, axis = plt.subplots(figsize=(10.0, 8.0))
-    for class_id in unique_classes:
-        class_mask = targets_np == class_id
-        class_color = class_to_color[class_id]
+        for label_id in unique_labels:
+            label_mask = labels_np == label_id
+            label_color = label_to_color[int(label_id)]
 
-        old_mask = class_mask & known_mask_np
-        if int(old_mask.sum()) > 0:
-            axis.scatter(
-                coordinates[old_mask, 0],
-                coordinates[old_mask, 1],
-                s=12.0,
-                marker="o",
-                c=[class_color],
-                alpha=0.8,
-                linewidths=0.2,
-                edgecolors="black",
-                label=f"class {class_id} (old)",
-            )
+            old_mask = label_mask & known_mask_np
+            if int(old_mask.sum()) > 0:
+                axis.scatter(
+                    coordinates[old_mask, 0],
+                    coordinates[old_mask, 1],
+                    s=12.0,
+                    marker="o",
+                    c=[label_color],
+                    alpha=0.8,
+                    linewidths=0.2,
+                    edgecolors="black",
+                    label=f"label {label_id} (old)",
+                )
 
-        new_mask = class_mask & (~known_mask_np)
-        if int(new_mask.sum()) > 0:
-            axis.scatter(
-                coordinates[new_mask, 0],
-                coordinates[new_mask, 1],
-                s=12.0,
-                marker="x",
-                c=[class_color],
-                alpha=0.8,
-                linewidths=0.7,
-                label=f"class {class_id} (new)",
-            )
+            new_mask = label_mask & (~known_mask_np)
+            if int(new_mask.sum()) > 0:
+                axis.scatter(
+                    coordinates[new_mask, 0],
+                    coordinates[new_mask, 1],
+                    s=12.0,
+                    marker="x",
+                    c=[label_color],
+                    alpha=0.8,
+                    linewidths=0.7,
+                    label=f"label {label_id} (new)",
+                )
 
-    axis.set_title("SimGCD MNIST t-SNE of Backbone Features")
-    axis.set_xlabel("t-SNE dim 1")
-    axis.set_ylabel("t-SNE dim 2")
-    axis.grid(True, linewidth=0.3, alpha=0.3)
-    axis.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8)
+        axis.set_title(subplot_title)
+        axis.set_xlabel("t-SNE dim 1")
+        axis.set_ylabel("t-SNE dim 2")
+        axis.grid(True, linewidth=0.3, alpha=0.3)
+        axis.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8)
+
+    figure.suptitle("SimGCD MNIST t-SNE of Backbone Features", fontsize=14)
     figure.tight_layout()
     figure.savefig(output, dpi=180)
     plt.close(figure)

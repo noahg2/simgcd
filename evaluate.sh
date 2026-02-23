@@ -5,7 +5,7 @@ uv run python evaluate.py \
     --dataset-seed 7 \
     --train-split true \
     --download-dataset true \
-    --batch-size 128 \
+    --batch-size 512 \
     --num-workers 4 \
     --pin-memory true \
     --hidden-dim 128 \
@@ -21,4 +21,5 @@ uv run python evaluate.py \
     --tsne-perplexity 30.0 \
     --tsne-learning-rate 200.0 \
     --tsne-max-iter 1000 \
-    --tsne-random-state 7
+    --tsne-random-state 7 \
+    --show-progress true
