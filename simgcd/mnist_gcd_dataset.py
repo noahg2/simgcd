@@ -287,22 +287,35 @@ if __name__ == "__main__":
     stats = dataset.get_split_stats()
     print("Split summary:", {k: v for k, v in stats.items() if k != "per_class"})
 
-    figure, axes = plt.subplots(nrows=3, ncols=3, figsize=(9, 9))
-    for sample_index, axis in enumerate(axes.flat):
-        sample = dataset[sample_index]
-        image = sample["view_a"].squeeze(0)
-        axis.imshow(image, cmap="gray")
-        axis.set_title(
-            (
-                f"idx={sample['index']}  y={sample['target']}\n"
-                f"obs={sample['observed_label']}  "
-                f"known={sample['is_known_class']}  "
-                f"labeled={sample['is_labeled']}"
-            ),
-            fontsize=9,
-        )
-        axis.axis("off")
+    num_pairs = 8
+    figure, axes = plt.subplots(nrows=num_pairs, ncols=2, figsize=(8, 2.4 * num_pairs))
+    for row_index in range(num_pairs):
+        sample = dataset[row_index]
+        left_axis = axes[row_index, 0]
+        right_axis = axes[row_index, 1]
 
-    figure.suptitle("MnistGcdDataset Demo: 3x3 Sample Grid", fontsize=14)
-    figure.tight_layout()
+        left_axis.imshow(sample["view_a"].squeeze(0), cmap="gray")
+        left_axis.set_title("view_a", fontsize=9)
+        left_axis.axis("off")
+
+        right_axis.imshow(sample["view_b"].squeeze(0), cmap="gray")
+        right_axis.set_title("view_b", fontsize=9)
+        right_axis.axis("off")
+
+    figure.suptitle("MnistGcdDataset Demo: 8 Paired Views (view_a, view_b)", fontsize=14)
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.98))
+
+    for row_index in range(num_pairs):
+        sample = dataset[row_index]
+        left_box = axes[row_index, 0].get_position()
+        right_box = axes[row_index, 1].get_position()
+        x_center = (left_box.x0 + right_box.x1) * 0.5
+        y_top = max(left_box.y1, right_box.y1) + 0.004
+        metadata = (
+            f"idx={sample['index']}  y={sample['target']}  "
+            f"obs={sample['observed_label']}  known={sample['is_known_class']}  "
+            f"labeled={sample['is_labeled']}"
+        )
+        figure.text(x_center, y_top, metadata, ha="center", va="bottom", fontsize=8.5)
+
     plt.show()
