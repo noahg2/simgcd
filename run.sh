@@ -17,7 +17,7 @@ uv run python main.py \
     --temperature-c 0.07 \
     --temperature-s 0.1 \
     --temperature-t 0.07 \
-    --entropy-weight 0.1 \
+    --entropy-weight 1.0 \
     --optimizer-name adamw \
     --learning-rate 0.1 \
     --weight-decay 0.0001 \
@@ -28,7 +28,7 @@ uv run python main.py \
     --teacher-temperature-warmup-epochs 30 \
     --lr-schedule-mode constant \
     --seed 7 \
-    --num-epochs 10 \
+    --num-epochs 5 \
     --device cpu \
     --rotation-degrees 15.0 \
     --translate-x-fraction 0.1 \

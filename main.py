@@ -347,8 +347,11 @@ def run_from_args(args: argparse.Namespace) -> int:
     for metrics in history:
         print(
             f"epoch={metrics.epoch_index} total={metrics.loss_total:.6f} "
-            f"rep={metrics.loss_representation:.6f} "
-            f"cls={metrics.loss_classification:.6f} "
+            f"u_rep_raw={metrics.loss_unsupervised_representation:.6f} "
+            f"s_rep_raw={metrics.loss_supervised_representation:.6f} "
+            f"u_cls_raw={metrics.loss_unsupervised_classification:.6f} "
+            f"s_cls_raw={metrics.loss_supervised_classification:.6f} "
+            f"entropy_raw={metrics.loss_entropy:.6f} "
             f"labeled_samples={metrics.num_labeled_samples}/{metrics.num_samples}"
         )
 

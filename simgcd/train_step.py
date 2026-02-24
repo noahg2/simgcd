@@ -13,8 +13,8 @@ import torch.nn.functional as nnf
 from torch import Tensor
 
 from simgcd.classification_losses import (
+    compute_unsupervised_classification_loss_breakdown,
     supervised_classification_loss,
-    unsupervised_classification_loss,
 )
 from simgcd.mnist_embedding_cnn import SimGcdMnistModel
 from simgcd.representation_losses import (
@@ -34,7 +34,9 @@ class SimGcdLossBreakdown:
     loss_unsupervised_representation: Tensor
     loss_supervised_representation: Tensor
     loss_unsupervised_classification: Tensor
+    loss_unsupervised_classification_weighted: Tensor
     loss_supervised_classification: Tensor
+    loss_entropy: Tensor
     batch_size: int
     labeled_count: int
 
@@ -162,7 +164,7 @@ def compute_simgcd_losses(
         )
 
     # Eq. (3)/(4): classification uses backbone features h=f(x) and prototypes C.
-    loss_u_cls = unsupervised_classification_loss(
+    unsupervised_cls_breakdown = compute_unsupervised_classification_loss_breakdown(
         hidden_features_view_a=hidden_a,
         hidden_features_view_b=hidden_b,
         prototypes=model.prototypes_c,
@@ -170,10 +172,13 @@ def compute_simgcd_losses(
         temperature_t=loss_config.temperature_t,
         entropy_weight=loss_config.entropy_weight,
     )
+    loss_u_cls = unsupervised_cls_breakdown.distillation_loss
+    loss_entropy = unsupervised_cls_breakdown.entropy_loss
+    loss_u_cls_weighted = unsupervised_cls_breakdown.loss_total
 
     lambda_balance = loss_config.lambda_balance
     loss_rep = (1.0 - lambda_balance) * loss_u_rep + lambda_balance * loss_s_rep
-    loss_cls = (1.0 - lambda_balance) * loss_u_cls + lambda_balance * loss_s_cls
+    loss_cls = (1.0 - lambda_balance) * loss_u_cls_weighted + lambda_balance * loss_s_cls
     loss_total = loss_rep + loss_cls
 
     return SimGcdLossBreakdown(
@@ -183,7 +188,9 @@ def compute_simgcd_losses(
         loss_unsupervised_representation=loss_u_rep,
         loss_supervised_representation=loss_s_rep,
         loss_unsupervised_classification=loss_u_cls,
+        loss_unsupervised_classification_weighted=loss_u_cls_weighted,
         loss_supervised_classification=loss_s_cls,
+        loss_entropy=loss_entropy,
         batch_size=int(view_a.shape[0]),
         labeled_count=labeled_count,
     )
@@ -218,4 +225,6 @@ if __name__ == "__main__":
     print("total:", float(losses.loss_total.item()))
     print("rep:", float(losses.loss_representation.item()))
     print("cls:", float(losses.loss_classification.item()))
+    print("u_cls_raw:", float(losses.loss_unsupervised_classification.item()))
+    print("entropy_raw:", float(losses.loss_entropy.item()))
     print("batch_size:", losses.batch_size, "labeled_count:", losses.labeled_count)

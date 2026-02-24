@@ -9,6 +9,8 @@ This module implements section 4.2 objectives with explicit h/C inputs.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import torch
 import torch.nn.functional as nnf
 from torch import Tensor
@@ -21,6 +23,15 @@ _INTEGER_DTYPES = {
     torch.int64,
     torch.uint8,
 }
+
+
+@dataclass(frozen=True)
+class UnsupervisedClassificationLossBreakdown:
+    """Section-4.2 unsupervised classification terms before scalar weighting."""
+
+    distillation_loss: Tensor
+    entropy_loss: Tensor
+    loss_total: Tensor
 
 
 def _validate_feature_pair(
@@ -171,14 +182,14 @@ def supervised_classification_loss(
     return 0.5 * (negative_log_likelihood_a.mean() + negative_log_likelihood_b.mean())
 
 
-def unsupervised_classification_loss(
+def compute_unsupervised_classification_loss_breakdown(
     hidden_features_view_a: Tensor,
     hidden_features_view_b: Tensor,
     prototypes: Tensor,
     temperature_s: float,
     temperature_t: float,
     entropy_weight: float,
-) -> Tensor:
+) -> UnsupervisedClassificationLossBreakdown:
     """Compute SimGCD section 4.2 unsupervised objective L^u_cls.
 
     L^u_cls combines:
@@ -249,37 +260,8 @@ def unsupervised_classification_loss(
     me_max_loss = -entropy + torch.log(
         torch.tensor(float(num_classes), device=entropy.device, dtype=entropy.dtype)
     )
-    return distillation_loss + entropy_weight * me_max_loss
-
-
-if __name__ == "__main__":
-    torch.manual_seed(0)
-    batch_size = 6
-    feature_dim = 8
-    num_classes = 5
-
-    hidden_a = torch.randn(batch_size, feature_dim)
-    hidden_b = torch.randn(batch_size, feature_dim)
-    prototypes_demo = torch.randn(num_classes, feature_dim)
-    labels_demo = torch.tensor([0, 1, 2, 3, 4, 0], dtype=torch.long)
-
-    loss_supervised = supervised_classification_loss(
-        hidden_features_view_a_labeled=hidden_a,
-        hidden_features_view_b_labeled=hidden_b,
-        prototypes=prototypes_demo,
-        labels_labeled=labels_demo,
-        temperature_s=0.1,
+    return UnsupervisedClassificationLossBreakdown(
+        distillation_loss=distillation_loss,
+        entropy_loss=me_max_loss,
+        loss_total=distillation_loss + entropy_weight * me_max_loss,
     )
-    loss_unsupervised = unsupervised_classification_loss(
-        hidden_features_view_a=hidden_a,
-        hidden_features_view_b=hidden_b,
-        prototypes=prototypes_demo,
-        temperature_s=0.1,
-        temperature_t=0.07,
-        entropy_weight=0.1,
-    )
-
-    print("hidden feature shape:", tuple(hidden_a.shape))
-    print("prototype shape:", tuple(prototypes_demo.shape))
-    print("supervised classification loss:", float(loss_supervised.item()))
-    print("unsupervised classification loss:", float(loss_unsupervised.item()))

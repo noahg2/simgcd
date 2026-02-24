@@ -31,12 +31,11 @@ class SimGcdEpochMetrics:
     num_samples: int
     num_labeled_samples: int
     loss_total: float
-    loss_representation: float
-    loss_classification: float
     loss_unsupervised_representation: float
     loss_supervised_representation: float
     loss_unsupervised_classification: float
     loss_supervised_classification: float
+    loss_entropy: float
     learning_rate: float
     temperature_t: float
 
@@ -104,12 +103,11 @@ def train_one_epoch(
     model.train()
 
     weighted_total = 0.0
-    weighted_rep = 0.0
-    weighted_cls = 0.0
     weighted_u_rep = 0.0
     weighted_s_rep = 0.0
     weighted_u_cls = 0.0
     weighted_s_cls = 0.0
+    weighted_entropy = 0.0
     num_samples = 0
     num_labeled_samples = 0
     num_batches = 0
@@ -131,8 +129,6 @@ def train_one_epoch(
         num_batches += 1
 
         weighted_total += float(breakdown.loss_total.detach().item()) * batch_size
-        weighted_rep += float(breakdown.loss_representation.detach().item()) * batch_size
-        weighted_cls += float(breakdown.loss_classification.detach().item()) * batch_size
         weighted_u_rep += (
             float(breakdown.loss_unsupervised_representation.detach().item()) * batch_size
         )
@@ -145,6 +141,7 @@ def train_one_epoch(
         weighted_s_cls += (
             float(breakdown.loss_supervised_classification.detach().item()) * batch_size
         )
+        weighted_entropy += float(breakdown.loss_entropy.detach().item()) * batch_size
 
     _require_metric_denominator(num_samples=num_samples)
 
@@ -155,12 +152,11 @@ def train_one_epoch(
         num_samples=num_samples,
         num_labeled_samples=num_labeled_samples,
         loss_total=weighted_total * inv,
-        loss_representation=weighted_rep * inv,
-        loss_classification=weighted_cls * inv,
         loss_unsupervised_representation=weighted_u_rep * inv,
         loss_supervised_representation=weighted_s_rep * inv,
         loss_unsupervised_classification=weighted_u_cls * inv,
         loss_supervised_classification=weighted_s_cls * inv,
+        loss_entropy=weighted_entropy * inv,
         learning_rate=_read_optimizer_learning_rate(optimizer=optimizer),
         temperature_t=loss_config.temperature_t,
     )
@@ -215,8 +211,11 @@ def fit(
             "[fit] "
             f"epoch={metrics.epoch_index + 1}/{num_epochs} "
             f"total={metrics.loss_total:.6f} "
-            f"rep={metrics.loss_representation:.6f} "
-            f"cls={metrics.loss_classification:.6f} "
+            f"u_rep_raw={metrics.loss_unsupervised_representation:.6f} "
+            f"s_rep_raw={metrics.loss_supervised_representation:.6f} "
+            f"u_cls_raw={metrics.loss_unsupervised_classification:.6f} "
+            f"s_cls_raw={metrics.loss_supervised_classification:.6f} "
+            f"entropy_raw={metrics.loss_entropy:.6f} "
             f"lr={metrics.learning_rate:.6f} "
             f"tau_t={metrics.temperature_t:.6f} "
             f"labeled={metrics.num_labeled_samples}/{metrics.num_samples} "
@@ -291,7 +290,11 @@ if __name__ == "__main__":
     )
     for m in demo_history:
         print(
-            f"epoch={m.epoch_index} total={m.loss_total:.4f} rep={m.loss_representation:.4f} "
-            f"cls={m.loss_classification:.4f} lr={m.learning_rate:.4f} "
+            f"epoch={m.epoch_index} total={m.loss_total:.4f} "
+            f"u_rep_raw={m.loss_unsupervised_representation:.4f} "
+            f"s_rep_raw={m.loss_supervised_representation:.4f} "
+            f"u_cls_raw={m.loss_unsupervised_classification:.4f} "
+            f"s_cls_raw={m.loss_supervised_classification:.4f} "
+            f"entropy_raw={m.loss_entropy:.4f} lr={m.learning_rate:.4f} "
             f"tau_t={m.temperature_t:.4f} batches={m.num_batches}"
         )
